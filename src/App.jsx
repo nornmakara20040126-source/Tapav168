@@ -2356,7 +2356,7 @@ export default function App() {
 
       {mobileNavOpen && !isGeneratingPDF && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-[1px] md:hidden print:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-md transition-all duration-300 md:hidden print:hidden"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
