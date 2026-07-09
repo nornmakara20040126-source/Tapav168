@@ -6,6 +6,7 @@ import '@fontsource/noto-sans-khmer/600.css'
 import '@fontsource/noto-sans-khmer/700.css'
 import './index.css'
 import App from './App.jsx'
+import { ErrorBoundary } from './ErrorBoundary.jsx'
 
 const INSTALL_PROMPT_DISMISSED_KEY = 'tapav-install-prompt-dismissed'
 
@@ -171,6 +172,8 @@ function AppShell() {
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <AppShell />
+    <ErrorBoundary>
+      <AppShell />
+    </ErrorBoundary>
   </StrictMode>,
 )

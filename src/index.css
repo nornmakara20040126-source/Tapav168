@@ -37,3 +37,223 @@
     print-color-adjust: exact;
   }
 }
+
+@layer components {
+  .pdf-ticket {
+    width: 200mm;
+    height: 287mm;
+    min-height: 287mm;
+    max-height: 287mm;
+    overflow: hidden;
+    padding: 6mm !important;
+    color: #0f172a;
+    background: #ffffff;
+    font-size: 11px;
+    line-height: 1.35;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .pdf-ticket * {
+    box-sizing: border-box;
+    letter-spacing: 0;
+  }
+
+  .pdf-ticket > div:first-child {
+    margin-bottom: 10px !important;
+    padding: 12px 14px !important;
+    border: 0 !important;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 58%, #0891b2 100%);
+    color: #ffffff;
+  }
+
+  .pdf-ticket > div:first-child h1 {
+    margin-bottom: 8px !important;
+    color: #ffffff !important;
+    font-size: 24px !important;
+    line-height: 1 !important;
+    letter-spacing: 0 !important;
+  }
+
+  .pdf-ticket > div:first-child span {
+    color: inherit !important;
+  }
+
+  .pdf-ticket > div:first-child .text-gray-500,
+  .pdf-ticket > div:first-child .text-gray-400 {
+    color: rgba(255, 255, 255, 0.68) !important;
+  }
+
+  .pdf-ticket > div:first-child .text-red-500,
+  .pdf-ticket > div:first-child .text-red-600 {
+    color: #fecaca !important;
+  }
+
+  .pdf-ticket > div:first-child .bg-red-50 {
+    background: rgba(254, 226, 226, 0.16) !important;
+    border-color: rgba(254, 202, 202, 0.34) !important;
+  }
+
+  .pdf-ticket > div:first-child .bg-white {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .pdf-ticket section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    overflow: hidden;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 16px !important;
+    background: #ffffff !important;
+    padding: 9px !important;
+    box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04) !important;
+  }
+
+  .pdf-ticket h2 {
+    margin-bottom: 8px !important;
+    padding-bottom: 6px !important;
+    border-color: #e2e8f0 !important;
+    color: #0f172a !important;
+    font-size: 12px !important;
+    line-height: 1.2 !important;
+    font-weight: 800 !important;
+  }
+
+  .pdf-ticket h4 {
+    margin-bottom: 4px !important;
+    color: #475569 !important;
+    font-size: 10px !important;
+    letter-spacing: 0.08em !important;
+  }
+
+  .pdf-ticket label,
+  .pdf-ticket .text-gray-400 {
+    color: #94a3b8 !important;
+  }
+
+  .pdf-ticket input,
+  .pdf-ticket select,
+  .pdf-ticket textarea {
+    min-height: 28px;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 9px !important;
+    background: #f8fafc !important;
+    color: #0f172a !important;
+    box-shadow: none !important;
+  }
+
+  .pdf-ticket input[type="number"] {
+    min-width: 30px;
+    height: 28px;
+    padding: 0 !important;
+    text-align: center;
+    font-size: 12px !important;
+    font-weight: 800 !important;
+  }
+
+  .pdf-ticket .pdf-size-grid {
+    display: grid !important;
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    width: 100%;
+  }
+
+  .pdf-ticket .pdf-size-cell {
+    min-width: 0;
+    gap: 2px;
+  }
+
+  .pdf-ticket .pdf-size-label {
+    display: block;
+    min-height: 13px;
+    margin-bottom: 0 !important;
+    overflow: hidden;
+    color: #64748b !important;
+    font-size: 8px !important;
+    font-weight: 900 !important;
+    line-height: 1.1;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .pdf-ticket .pdf-size-value {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    height: 24px;
+    align-items: center;
+    justify-content: center;
+    overflow: visible;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #f8fafc;
+    color: #94a3b8;
+    font-size: 11px;
+    font-weight: 900;
+    line-height: 1;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pdf-ticket .pdf-size-value.is-active {
+    border-color: #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+
+  .pdf-ticket input[type="number"][value="0"],
+  .pdf-ticket input[type="number"]:placeholder-shown {
+    background: #f8fafc !important;
+    color: #94a3b8 !important;
+  }
+
+  .pdf-ticket textarea,
+  .pdf-ticket section div[class*="whitespace-pre-wrap"] {
+    min-height: 42px;
+    padding: 7px !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 12px !important;
+    background: #f8fafc !important;
+    color: #1e293b !important;
+    font-size: 11px !important;
+    line-height: 1.4 !important;
+  }
+
+  .pdf-ticket .gap-6 {
+    gap: 10px !important;
+  }
+
+  .pdf-ticket .gap-4 {
+    gap: 8px !important;
+  }
+
+  .pdf-ticket .space-y-6 > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 10px !important;
+  }
+
+  .pdf-ticket .space-y-4 > :not([hidden]) ~ :not([hidden]) {
+    margin-top: 8px !important;
+  }
+
+  .pdf-ticket .bg-blue-50 {
+    background: #eff6ff !important;
+  }
+
+  .pdf-ticket .text-blue-700 {
+    color: #1d4ed8 !important;
+  }
+
+  .pdf-ticket .border-blue-200 {
+    border-color: #bfdbfe !important;
+  }
+
+  .pdf-ticket .grid {
+    align-items: stretch;
+  }
+
+  .pdf-ticket img {
+    image-rendering: auto;
+  }
+}

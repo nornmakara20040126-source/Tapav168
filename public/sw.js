@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'tapav-pwa'
-const CACHE_VERSION = 'v3'
+const CACHE_VERSION = 'v4'
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`
 const BASE_PATH = new URL(self.location.href).pathname.replace(/[^/]+$/, '')
 const PRECACHE_URLS = [
@@ -42,7 +42,9 @@ const networkFirst = async (request) => {
 
   try {
     const response = await fetch(request)
-    cache.put(request, response.clone())
+    if (response && response.ok) {
+      cache.put(request, response.clone())
+    }
     return response
   } catch (error) {
     const cachedResponse = await cache.match(request)
@@ -57,7 +59,9 @@ const staleWhileRevalidate = async (request) => {
 
   const networkResponsePromise = fetch(request)
     .then((response) => {
-      cache.put(request, response.clone())
+      if (response && response.ok) {
+        cache.put(request, response.clone())
+      }
       return response
     })
     .catch(() => null)

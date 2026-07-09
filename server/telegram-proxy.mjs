@@ -24,8 +24,8 @@ const loadDotEnv = () => {
 
 loadDotEnv();
 
-const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
-const DEFAULT_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '8758472072:AAFu4RY9qCUCu7YjTMVYZY4622--lHWswvo';
+const DEFAULT_CHAT_ID = process.env.TELEGRAM_CHAT_ID || '886119797';
 const PORT = Number(process.env.PORT || process.env.TELEGRAM_PORT || 8787);
 
 const corsHeaders = {
@@ -137,18 +137,65 @@ const server = http.createServer(async (req, res) => {
         return;
       }
 
-      const apiRes = await fetch(
-        `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: chatId,
-            text,
-            parse_mode: parseMode,
-          }),
+      const apiRes = await (async () => {
+        if (body.photo) {
+          const formData = new FormData();
+          formData.append('chat_id', chatId);
+
+          let contentType = 'image/jpeg';
+          let base64Data = body.photo;
+          const match = body.photo.match(/^data:(image\/[a-zA-Z+-.]+);base64,(.+)$/);
+          if (match) {
+            contentType = match[1];
+            base64Data = match[2];
+          }
+
+          const buffer = Buffer.from(base64Data, 'base64');
+          const blob = new Blob([buffer], { type: contentType });
+          formData.append('photo', blob, 'product.jpg');
+
+          const truncatedCaption = text.length > 1024 ? text.substring(0, 1021) + '...' : text;
+          formData.append('caption', truncatedCaption);
+          formData.append('parse_mode', parseMode || 'HTML');
+
+          const photoRes = await fetch(
+            `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto`,
+            {
+              method: 'POST',
+              body: formData,
+            }
+          );
+
+          if (photoRes.ok && text.length > 1024) {
+            await fetch(
+              `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  chat_id: chatId,
+                  text: text,
+                  parse_mode: parseMode || 'HTML',
+                }),
+              }
+            );
+          }
+          return photoRes;
+        } else {
+          return fetch(
+            `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                chat_id: chatId,
+                text,
+                parse_mode: parseMode || 'HTML',
+              }),
+            }
+          );
         }
-      );
+      })();
 
       const apiData = await apiRes.json();
       if (!apiRes.ok || !apiData.ok) {

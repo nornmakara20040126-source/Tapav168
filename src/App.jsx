@@ -347,6 +347,30 @@ const getTelegramHealthUrl = (proxyUrl) => {
   }
 };
 
+const base64ToBlob = (base64Data, contentType = '') => {
+  const sliceSize = 1024;
+  const base64WithoutHeader = base64Data.includes(';base64,')
+    ? base64Data.split(';base64,')[1]
+    : base64Data;
+
+  const byteCharacters = atob(base64WithoutHeader);
+  const byteArrays = [];
+
+  for (let offset = 0; offset < byteCharacters.length; offset += sliceSize) {
+    const slice = byteCharacters.slice(offset, offset + sliceSize);
+    const byteNumbers = new Array(slice.length);
+    for (let i = 0; i < slice.length; i++) {
+      byteNumbers[i] = slice.charCodeAt(i);
+    }
+    const byteArray = new Uint8Array(byteNumbers);
+    byteArrays.push(byteArray);
+  }
+
+  return new Blob(byteArrays, { type: contentType });
+};
+
+const telegramConfigDocRef = doc(sharedOrdersCollectionRef, '_config_telegram');
+
 const PO_NUMBER_PATTERN = /^PO(\d{5})$/i;
 const formatPONumber = (sequence) => `PO${String(sequence).padStart(5, '0')}`;
 
@@ -550,6 +574,18 @@ const TShirtMockup = ({ uploadedImage, color }) => {
 
 export default function App() {
   const [persistedRoleSession] = useState(() => getPersistedRoleSession());
+  const [telegramConfig, setTelegramConfig] = useState({
+    enabled: true,
+    botToken: '8758472072:AAFu4RY9qCUCu7YjTMVYZY4622--lHWswvo',
+    defaultChatId: '886119797',
+    useProxy: false,
+    proxyUrl: '',
+    scheduleEnabled: false,
+    scheduleTime: '17:00',
+    lastScheduledDate: '',
+  });
+  const [savingTelegramSettings, setSavingTelegramSettings] = useState(false);
+  const [testingTelegramConnection, setTestingTelegramConnection] = useState(false);
   const [user, setUser] = useState(null);
   const [authError, setAuthError] = useState('');
   const [isLoggedIn, setIsLoggedIn] = useState(persistedRoleSession.isLoggedIn);
@@ -763,7 +799,9 @@ export default function App() {
     // ប្រើ safeAppId ដើម្បីការពារកុំអោយ Error
     const q = query(sharedOrdersCollectionRef);
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const orders = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      const orders = snapshot.docs
+        .map(doc => ({ id: doc.id, ...doc.data() }))
+        .filter(order => !order.id.startsWith('_config_'));
       orders.sort((a, b) => new Date(b.savedAt) - new Date(a.savedAt));
       setSavedOrders(orders);
 
@@ -800,6 +838,79 @@ export default function App() {
     }
     setOrderInfo(prev => ({ ...prev, quantity: total }));
   }, [orderInfo.sizes, orderInfo.customItems]);
+
+  useEffect(() => {
+    if (!user) return;
+    const unsubscribe = onSnapshot(telegramConfigDocRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        setTelegramConfig((prev) => ({
+          ...prev,
+          ...data,
+        }));
+      } else {
+        // Fallback to env
+        setTelegramConfig((prev) => ({
+          ...prev,
+          botToken: '8758472072:AAFu4RY9qCUCu7YjTMVYZY4622--lHWswvo',
+          defaultChatId: '886119797',
+          proxyUrl: typeof import.meta !== 'undefined' && import.meta.env?.VITE_TELEGRAM_PROXY_URL ? String(import.meta.env.VITE_TELEGRAM_PROXY_URL).trim() : '',
+          enabled: true,
+          useProxy: typeof import.meta !== 'undefined' && !!import.meta.env?.VITE_TELEGRAM_PROXY_URL,
+          scheduleEnabled: false,
+          scheduleTime: '17:00',
+          lastScheduledDate: '',
+        }));
+      }
+    });
+    return () => unsubscribe();
+  }, [user]);
+
+  const handleSaveTelegramSettings = async () => {
+    setSavingTelegramSettings(true);
+    try {
+      await setDoc(telegramConfigDocRef, sanitizeForFirestore({
+        enabled: Boolean(telegramConfig.enabled),
+        botToken: telegramConfig.botToken || '',
+        defaultChatId: telegramConfig.defaultChatId || '',
+        useProxy: Boolean(telegramConfig.useProxy),
+        proxyUrl: telegramConfig.proxyUrl || '',
+        scheduleEnabled: Boolean(telegramConfig.scheduleEnabled),
+        scheduleTime: telegramConfig.scheduleTime || '17:00',
+        lastScheduledDate: '', // Clear it so user can test the schedule immediately
+        updatedAt: new Date().toISOString(),
+      }));
+      showNotification('ការកំណត់ Telegram ត្រូវបានរក្សាទុកដោយជោគជ័យ!', 'success');
+    } catch (error) {
+      console.error('Failed to save Telegram settings:', error);
+      showNotification('រក្សាទុកការកំណត់ Telegram មិនបានសម្រេចទេ!', 'error');
+    } finally {
+      setSavingTelegramSettings(false);
+    }
+  };
+
+  const handleTestTelegramConnection = async () => {
+    if (testingTelegramConnection) return;
+    setTestingTelegramConnection(true);
+    try {
+      const targetChatId = telegramConfig.defaultChatId;
+      if (!targetChatId) {
+        showNotification('សូមបញ្ចូល Chat ID លំនាំដើមដើម្បីធ្វើតេស្ត!', 'warning');
+        setTestingTelegramConnection(false);
+        return;
+      }
+
+      const testMessage = `🔔 <b>សាកល្បងការតភ្ជាប់ប្រព័ន្ធ Telegram (Test Connection)</b>\n━━━━━━━━━━━━━━━━━━━━\n✨ ម៉ោងតេស្ត៖ ${new Date().toLocaleTimeString()}\n\n✅ ការតភ្ជាប់ប្រព័ន្ធដំណើរការបានជោគជ័យ!`;
+
+      await sendTelegramNotification(testMessage, { chatId: targetChatId, forceSend: true });
+      showNotification('សារតេស្តត្រូវបានផ្ញើទៅ Telegram ហើយ!', 'success');
+    } catch (error) {
+      console.error('Test Telegram alert failed:', error);
+      showNotification('ផ្ញើសារតេស្តបរាជ័យ! សូមពិនិត្យមើល Token ឬ Chat ID សារជាថ្មី។', 'error');
+    } finally {
+      setTestingTelegramConnection(false);
+    }
+  };
 
   const stopScanner = async () => {
     const scanner = qrScannerRef.current;
@@ -1084,53 +1195,130 @@ export default function App() {
     }, 3000);
   };
 
-  const sendTelegramNotification = async (text, { chatId } = {}) => {
-    if (!TELEGRAM_PROXY_URL || !text) return;
-    await warmTelegramProxy();
-    const payload = { text };
-    if (chatId) payload.chat_id = String(chatId);
+  const sendTelegramNotification = async (text, { chatId, photo = null, forceSend = false } = {}) => {
+    if (!telegramConfig.enabled && !forceSend) return;
+    if (!text) return;
 
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      try {
-        const response = await fetch(TELEGRAM_PROXY_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          keepalive: true,
-          mode: 'cors',
-        });
-        const result = await response.json().catch(() => null);
+    const botToken = telegramConfig.botToken?.trim();
+    const defaultChatId = chatId || telegramConfig.defaultChatId?.trim();
+    const useProxy = telegramConfig.useProxy;
+    const proxyUrl = telegramConfig.proxyUrl || TELEGRAM_PROXY_URL;
 
-        if (response.ok && (!result || result.ok !== false)) {
-          return;
+    if (useProxy && proxyUrl) {
+      await warmTelegramProxy();
+      const payload = { text };
+      if (defaultChatId) payload.chat_id = String(defaultChatId);
+      if (photo) payload.photo = photo;
+
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        try {
+          const response = await fetch(proxyUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            keepalive: true,
+            mode: 'cors',
+          });
+          const result = await response.json().catch(() => null);
+
+          if (response.ok && (!result || result.ok !== false)) {
+            return;
+          }
+
+          console.error('Telegram proxy notification failed:', result?.error || response.statusText);
+        } catch (error) {
+          console.error('Telegram proxy notification failed:', error);
         }
 
-        console.error('Telegram notification failed:', result?.error || response.statusText);
-      } catch (error) {
-        console.error('Telegram notification failed:', error);
+        if (attempt < 3) {
+          await wait(3000);
+        }
       }
+    } else if (botToken && defaultChatId) {
+      if (photo) {
+        const apiUrl = `https://api.telegram.org/bot${botToken}/sendPhoto`;
+        try {
+          let contentType = 'image/jpeg';
+          const match = photo.match(/^data:(image\/[a-zA-Z+-.]+);base64,/);
+          if (match) {
+            contentType = match[1];
+          }
+          const photoBlob = base64ToBlob(photo, contentType);
+          const formData = new FormData();
+          formData.append('chat_id', String(defaultChatId));
+          formData.append('photo', photoBlob, 'product.jpg');
+          const truncatedCaption = text.length > 1024 ? text.substring(0, 1021) + '...' : text;
+          formData.append('caption', truncatedCaption);
+          formData.append('parse_mode', 'HTML');
 
-      if (attempt < 3) {
-        await wait(3000);
+          const response = await fetch(apiUrl, {
+            method: 'POST',
+            body: formData,
+            keepalive: true,
+            mode: 'cors',
+          });
+          const result = await response.json().catch(() => null);
+
+          if (response.ok && result?.ok) {
+            if (text.length > 1024) {
+              const textApiUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
+              await fetch(textApiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  chat_id: String(defaultChatId),
+                  text: text,
+                  parse_mode: 'HTML',
+                }),
+                keepalive: true,
+                mode: 'cors',
+              });
+            }
+            return;
+          }
+          console.error('Telegram direct photo notification failed:', result?.description || response.statusText);
+        } catch (error) {
+          console.error('Telegram direct photo notification failed:', error);
+        }
+      } else {
+        const apiUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
+        const payload = {
+          chat_id: String(defaultChatId),
+          text: text,
+          parse_mode: 'HTML',
+        };
+
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          try {
+            const response = await fetch(apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              keepalive: true,
+              mode: 'cors',
+            });
+            const result = await response.json().catch(() => null);
+
+            if (response.ok && result?.ok) {
+              return;
+            }
+
+            console.error('Telegram direct text notification failed:', result?.description || response.statusText);
+          } catch (error) {
+            console.error('Telegram direct text notification failed:', error);
+          }
+
+          if (attempt < 3) {
+            await wait(3000);
+          }
+        }
       }
     }
   };
 
-  const sendTelegramToRoles = async (roleIds, text) => {
-    const uniqueRoles = [...new Set((roleIds || []).filter(Boolean))];
-    let sentToRoleChat = false;
-
-    for (const roleId of uniqueRoles) {
-      const chatId = TELEGRAM_ROLE_CHAT_IDS?.[roleId];
-      if (!chatId) continue;
-      sentToRoleChat = true;
-      await sendTelegramNotification(text, { chatId });
-    }
-
-    // Fallback to default TELEGRAM_CHAT_ID from proxy when no role mapping exists.
-    if (!sentToRoleChat) {
-      await sendTelegramNotification(text);
-    }
+  const sendTelegramToRoles = async (roleIds, text, photo = null) => {
+    // ផ្ញើសារទៅកាន់ Telegram Chat ID លំនាំដើមតែមួយប៉ុណ្ណោះ
+    await sendTelegramNotification(text, { photo });
   };
 
   const TELEGRAM_EVENT_META = {
@@ -1208,7 +1396,8 @@ export default function App() {
           quantity: updatedOrderInfo.quantity,
           role: currentRole.id,
           note: `ចាប់ផ្តើមពីជំហាន ${parseInt(startStep) + 1}`,
-        })
+        }),
+        order.uploadedImages?.[0] || null
       );
       showNotification("Order បានអនុម័ត និងបញ្ជូនទៅផ្នែកផលិត!", 'success');
     } catch (error) {
@@ -1349,8 +1538,8 @@ export default function App() {
   };
 
   const handleSendRemainingWorkAlert = async () => {
-    if (!TELEGRAM_PROXY_URL) {
-      showNotification('Telegram proxy is not configured.', 'warning');
+    if (!telegramConfig.enabled) {
+      showNotification('Telegram alert is not enabled in Settings.', 'warning');
       return;
     }
 
@@ -1362,6 +1551,51 @@ export default function App() {
       showNotification('Failed to send Telegram alert.', 'error');
     }
   };
+
+  // Scheduled Telegram Alert Logic
+  useEffect(() => {
+    if (!telegramConfig.enabled || !telegramConfig.scheduleEnabled || !telegramConfig.scheduleTime) {
+      return;
+    }
+
+    const checkSchedule = async () => {
+      const now = new Date();
+      const currentHour = now.getHours();
+      const currentMinute = now.getMinutes();
+      
+      const [scheduleHour, scheduleMinute] = telegramConfig.scheduleTime.split(':').map(Number);
+      
+      const todayDateString = now.toLocaleDateString('en-CA'); // Gets YYYY-MM-DD locally
+      
+      if (currentHour > scheduleHour || (currentHour === scheduleHour && currentMinute >= scheduleMinute)) {
+        if (telegramConfig.lastScheduledDate !== todayDateString) {
+          console.log('Time reached. Sending scheduled Telegram alert...');
+          
+          try {
+            // Optimistic update to prevent duplicate sends
+            setTelegramConfig(prev => ({ ...prev, lastScheduledDate: todayDateString }));
+            await setDoc(telegramConfigDocRef, {
+              lastScheduledDate: todayDateString,
+              updatedAt: new Date().toISOString()
+            }, { merge: true });
+
+            await sendTelegramNotification(buildRemainingWorkTelegramMessage(savedOrders));
+            console.log('Scheduled Telegram alert sent successfully.');
+          } catch (error) {
+            console.error('Failed to send scheduled alert:', error);
+            // Revert on failure to retry next minute
+            setTelegramConfig(prev => ({ ...prev, lastScheduledDate: '' }));
+            setDoc(telegramConfigDocRef, { lastScheduledDate: '' }, { merge: true }).catch(console.error);
+          }
+        }
+      }
+    };
+
+    const intervalId = setInterval(checkSchedule, 60000); // Check every minute
+    checkSchedule(); // Check immediately on mount/dependency change
+
+    return () => clearInterval(intervalId);
+  }, [telegramConfig.enabled, telegramConfig.scheduleEnabled, telegramConfig.scheduleTime, telegramConfig.lastScheduledDate, savedOrders]);
 
   const escapeCsvCell = (value) => {
     const text = String(value ?? '');
@@ -1845,7 +2079,8 @@ export default function App() {
           quantity,
           role: currentRole.id,
           stepLabel: STEPS[stepIndex]?.label,
-        })
+        }),
+        order.uploadedImages?.[0] || null
       );
       showNotification(`បានទទួលការងារ (${quantity} pcs)`, 'success');
     } catch (error) { showNotification("បរាជ័យក្នុងការ Update (Error Saving)", 'error'); }
@@ -1921,7 +2156,8 @@ export default function App() {
           role: currentRole.id,
           stepLabel: STEPS[stepIndex]?.label,
           note: normalizedHandoffNote,
-        })
+        }),
+        order.uploadedImages?.[0] || null
       );
       showNotification('Step completed successfully!', 'success');
     } catch (error) {
@@ -1986,7 +2222,8 @@ export default function App() {
           customer: finalOrderInfo.customer,
           quantity: finalOrderInfo.quantity,
           role: currentRole.id,
-        })
+        }),
+        imagesToSave?.[0] || null
       );
       showNotification("Saved successfully");
       setViewMode('list');
@@ -2486,108 +2723,178 @@ export default function App() {
       <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isGeneratingPDF ? 'bg-white p-0' : 'bg-transparent px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-4 sm:px-5 md:bg-slate-50 md:p-6 md:pb-6 print:bg-white print:p-0'}`}>
         {viewMode === 'dashboard' && (
           <div className="mx-auto max-w-6xl space-y-5 print:hidden">
-            <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-              <div>
-                <h2 className="text-xl font-bold text-gray-800 md:text-2xl">Dashboard</h2>
-                <p className="mt-1 text-sm text-gray-500">មើលស្ថានភាព order និង deadline alert សំខាន់ៗ</p>
+            <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between animate-in fade-in slide-in-from-top-4 duration-500">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100">
+                  <Grid size={28} className="text-blue-600" />
+                </div>
+                <div>
+                  <h2 className="text-2xl font-black text-slate-800 tracking-tight">Dashboard (ផ្ទាំងសង្ខេប)</h2>
+                  <p className="text-sm font-medium text-slate-500 mt-0.5">មើលស្ថានភាព order និងការជូនដំណឹង (Alerts) ជាក់ស្តែង</p>
+                </div>
               </div>
-              <div className="flex flex-col gap-2 md:items-end">
-                <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">Today: {todayDateString}</p>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="flex flex-col items-start sm:items-end bg-white px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">កាលបរិច្ឆេទថ្ងៃនេះ</span>
+                  <span className="text-sm font-bold text-slate-700">{todayDateString}</span>
+                </div>
                 <button
                   type="button"
                   onClick={handleSendRemainingWorkAlert}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700"
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-emerald-500/30 transition-all hover:scale-105 active:scale-95"
                 >
-                  <Send size={16} />
-                  Send Telegram Alert
+                  <Send size={18} />
+                  បញ្ជូនរបាយការណ៍ចូល Telegram
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-slate-400">Today</p>
-                <p className="mt-2 text-3xl font-black text-slate-900">{dashboardStats.todayOrders.length}</p>
+            {/* Statistics Grid */}
+            <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 animate-in fade-in slide-in-from-bottom-4 duration-500 delay-100 fill-mode-both">
+              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-500 to-blue-600 p-5 shadow-lg shadow-blue-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-blue-500/30">
+                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
+                  <Box size={100} />
+                </div>
+                <p className="text-xs font-black uppercase tracking-wider text-blue-100">ចូលថ្ងៃនេះ (Today)</p>
+                <div className="mt-4 flex items-end justify-between relative z-10">
+                  <p className="text-4xl font-black text-white">{dashboardStats.todayOrders.length}</p>
+                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Box size={20} className="text-white" /></div>
+                </div>
               </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-slate-400">Active</p>
-                <p className="mt-2 text-3xl font-black text-blue-700">{dashboardStats.activeOrders.length}</p>
+              
+              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-500 to-cyan-500 p-5 shadow-lg shadow-cyan-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-cyan-500/30">
+                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
+                  <Package size={100} />
+                </div>
+                <p className="text-xs font-black uppercase tracking-wider text-cyan-50">កំពុងដំណើរការ (Active)</p>
+                <div className="mt-4 flex items-end justify-between relative z-10">
+                  <p className="text-4xl font-black text-white">{dashboardStats.activeOrders.length}</p>
+                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Package size={20} className="text-white" /></div>
+                </div>
               </div>
-              <div className="rounded-xl border border-red-200 bg-red-50 p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-red-500">Overdue</p>
-                <p className="mt-2 text-3xl font-black text-red-700">{dashboardStats.overdueOrders.length}</p>
+              
+              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-rose-500 to-red-600 p-5 shadow-lg shadow-red-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-red-500/30">
+                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
+                  <AlertCircle size={100} />
+                </div>
+                <p className="text-xs font-black uppercase tracking-wider text-red-100">ហួសថ្ងៃ (Overdue)</p>
+                <div className="mt-4 flex items-end justify-between relative z-10">
+                  <p className="text-4xl font-black text-white">{dashboardStats.overdueOrders.length}</p>
+                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><AlertCircle size={20} className="text-white" /></div>
+                </div>
               </div>
-              <div className="rounded-xl border border-yellow-200 bg-yellow-50 p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-yellow-600">Due Soon</p>
-                <p className="mt-2 text-3xl font-black text-yellow-700">{dashboardStats.dueSoonOrders.length}</p>
+              
+              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 p-5 shadow-lg shadow-orange-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-orange-500/30">
+                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:-rotate-12 group-hover:scale-110">
+                  <Clock size={100} />
+                </div>
+                <p className="text-xs font-black uppercase tracking-wider text-orange-50">ជិតដល់ថ្ងៃ (Due Soon)</p>
+                <div className="mt-4 flex items-end justify-between relative z-10">
+                  <p className="text-4xl font-black text-white">{dashboardStats.dueSoonOrders.length}</p>
+                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Clock size={20} className="text-white" /></div>
+                </div>
               </div>
-              <div className="rounded-xl border border-green-200 bg-green-50 p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-green-600">Completed</p>
-                <p className="mt-2 text-3xl font-black text-green-700">{dashboardStats.completedOrders.length}</p>
+              
+              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-500 p-5 shadow-lg shadow-emerald-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-emerald-500/30">
+                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
+                  <CheckCircle size={100} />
+                </div>
+                <p className="text-xs font-black uppercase tracking-wider text-emerald-50">រួចរាល់ (Completed)</p>
+                <div className="mt-4 flex items-end justify-between relative z-10">
+                  <p className="text-4xl font-black text-white">{dashboardStats.completedOrders.length}</p>
+                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><CheckCircle size={20} className="text-white" /></div>
+                </div>
               </div>
             </div>
 
             {(dashboardStats.overdueOrders.length > 0 || dashboardStats.dueSoonOrders.length > 0) && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-800">
-                <div className="flex items-center gap-2">
-                  <AlertTriangle size={18} />
-                  មាន {dashboardStats.overdueOrders.length} order ហួស deadline និង {dashboardStats.dueSoonOrders.length} order ជិតដល់ deadline។
+              <div className="rounded-2xl bg-gradient-to-r from-red-500 to-orange-500 p-1 shadow-lg shadow-red-500/20 animate-in fade-in zoom-in duration-500">
+                <div className="rounded-xl bg-white/95 backdrop-blur-sm px-6 py-5 flex flex-col sm:flex-row items-center gap-5">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
+                    <AlertTriangle size={28} className="animate-pulse" />
+                  </div>
+                  <div>
+                    <h4 className="text-lg font-black text-slate-800">សូមប្រុងប្រយ័ត្ន (Attention Needed)</h4>
+                    <p className="mt-1 text-sm font-medium text-slate-600">
+                      បច្ចុប្បន្នមាន <span className="font-black text-red-600">{dashboardStats.overdueOrders.length} order</span> ដែលហួសកាលកំណត់ និង <span className="font-black text-orange-600">{dashboardStats.dueSoonOrders.length} order</span> ទៀតដែលជិតដល់ថ្ងៃប្រគល់។
+                    </p>
+                  </div>
                 </div>
               </div>
             )}
 
-            <div className="grid gap-5 lg:grid-cols-2">
-              <section className="rounded-xl border border-red-100 bg-white shadow-sm">
-                <div className="flex items-center justify-between border-b border-red-100 px-4 py-3">
-                  <h3 className="font-bold text-red-700">Overdue Orders</h3>
-                  <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-black text-red-700">{dashboardStats.overdueOrders.length}</span>
+            <div className="grid gap-6 lg:grid-cols-2 animate-in fade-in slide-in-from-bottom-8 duration-700 delay-200 fill-mode-both">
+              <section className="flex flex-col overflow-hidden rounded-3xl border-2 border-red-100 bg-white shadow-xl shadow-red-500/5">
+                <div className="flex items-center justify-between border-b-2 border-red-50 bg-gradient-to-r from-red-50 to-white px-6 py-5">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-xl bg-red-100 p-2"><AlertCircle size={20} className="text-red-600" /></div>
+                    <h3 className="text-lg font-black text-red-700">Overdue Orders</h3>
+                  </div>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-sm font-black text-white shadow-sm">{dashboardStats.overdueOrders.length}</span>
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="flex-1 p-3 bg-slate-50/50">
                   {dashboardStats.overdueOrders.length === 0 ? (
-                    <p className="p-4 text-sm italic text-slate-400">មិនមាន order ហួស deadline</p>
-                  ) : dashboardStats.overdueOrders.slice(0, 8).map((order) => {
-                    const deadlineMeta = getDeadlineMeta(order);
-                    return (
-                      <button key={order.id} type="button" onClick={() => handleLoad(order)} className="flex w-full items-center justify-between gap-3 p-4 text-left transition hover:bg-red-50">
-                        <div className="min-w-0">
-                          <p className="truncate font-mono text-sm font-black text-blue-700">{order.orderInfo.poNumber}</p>
-                          <p className="mt-1 truncate text-sm font-semibold text-slate-900">{order.orderInfo.customer || '-'}</p>
-                          <p className="mt-1 text-xs text-slate-500">{getReportStatusLabel(order)}</p>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <p className="text-sm font-bold text-slate-900">{order.orderInfo.deadline || '-'}</p>
-                          <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-xs font-bold ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
+                    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+                      <div className="rounded-full bg-slate-100 p-4 mb-3"><CheckCircle size={32} className="text-slate-300" /></div>
+                      <p className="text-sm font-bold text-slate-400">មិនមាន order ហួស deadline ទេ</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {dashboardStats.overdueOrders.slice(0, 8).map((order) => {
+                        const deadlineMeta = getDeadlineMeta(order);
+                        return (
+                          <button key={order.id} type="button" onClick={() => handleLoad(order)} className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-transparent bg-white p-4 text-left shadow-sm transition-all hover:border-red-100 hover:bg-red-50/50 hover:shadow-md">
+                            <div className="min-w-0">
+                              <p className="truncate font-mono text-sm font-black text-red-700 group-hover:text-red-600">{order.orderInfo.poNumber}</p>
+                              <p className="mt-1 truncate text-sm font-bold text-slate-800">{order.orderInfo.customer || 'គ្មានឈ្មោះ'}</p>
+                              <p className="mt-1 text-xs font-semibold text-slate-500">{getReportStatusLabel(order)}</p>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <p className="text-sm font-black text-slate-700">{order.orderInfo.deadline || '-'}</p>
+                              <span className={`mt-1.5 inline-flex rounded-lg px-2.5 py-1 text-[10px] font-black uppercase tracking-wider shadow-sm ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </section>
 
-              <section className="rounded-xl border border-yellow-100 bg-white shadow-sm">
-                <div className="flex items-center justify-between border-b border-yellow-100 px-4 py-3">
-                  <h3 className="font-bold text-yellow-700">Due Soon</h3>
-                  <span className="rounded-full bg-yellow-50 px-2.5 py-1 text-xs font-black text-yellow-700">{dashboardStats.dueSoonOrders.length}</span>
+              <section className="flex flex-col overflow-hidden rounded-3xl border-2 border-orange-100 bg-white shadow-xl shadow-orange-500/5">
+                <div className="flex items-center justify-between border-b-2 border-orange-50 bg-gradient-to-r from-orange-50 to-white px-6 py-5">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-xl bg-orange-100 p-2"><Clock size={20} className="text-orange-600" /></div>
+                    <h3 className="text-lg font-black text-orange-700">Due Soon (ជិតដល់ថ្ងៃ)</h3>
+                  </div>
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-500 text-sm font-black text-white shadow-sm">{dashboardStats.dueSoonOrders.length}</span>
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="flex-1 p-3 bg-slate-50/50">
                   {dashboardStats.dueSoonOrders.length === 0 ? (
-                    <p className="p-4 text-sm italic text-slate-400">មិនមាន order ជិត deadline</p>
-                  ) : dashboardStats.dueSoonOrders.slice(0, 8).map((order) => {
-                    const deadlineMeta = getDeadlineMeta(order);
-                    return (
-                      <button key={order.id} type="button" onClick={() => handleLoad(order)} className="flex w-full items-center justify-between gap-3 p-4 text-left transition hover:bg-yellow-50">
-                        <div className="min-w-0">
-                          <p className="truncate font-mono text-sm font-black text-blue-700">{order.orderInfo.poNumber}</p>
-                          <p className="mt-1 truncate text-sm font-semibold text-slate-900">{order.orderInfo.customer || '-'}</p>
-                          <p className="mt-1 text-xs text-slate-500">{getReportStatusLabel(order)}</p>
-                        </div>
-                        <div className="shrink-0 text-right">
-                          <p className="text-sm font-bold text-slate-900">{order.orderInfo.deadline || '-'}</p>
-                          <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-xs font-bold ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
+                    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+                      <div className="rounded-full bg-slate-100 p-4 mb-3"><CheckCircle size={32} className="text-slate-300" /></div>
+                      <p className="text-sm font-bold text-slate-400">មិនមាន order ជិត deadline ទេ</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {dashboardStats.dueSoonOrders.slice(0, 8).map((order) => {
+                        const deadlineMeta = getDeadlineMeta(order);
+                        return (
+                          <button key={order.id} type="button" onClick={() => handleLoad(order)} className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-transparent bg-white p-4 text-left shadow-sm transition-all hover:border-orange-100 hover:bg-orange-50/50 hover:shadow-md">
+                            <div className="min-w-0">
+                              <p className="truncate font-mono text-sm font-black text-orange-700 group-hover:text-orange-600">{order.orderInfo.poNumber}</p>
+                              <p className="mt-1 truncate text-sm font-bold text-slate-800">{order.orderInfo.customer || 'គ្មានឈ្មោះ'}</p>
+                              <p className="mt-1 text-xs font-semibold text-slate-500">{getReportStatusLabel(order)}</p>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <p className="text-sm font-black text-slate-700">{order.orderInfo.deadline || '-'}</p>
+                              <span className={`mt-1.5 inline-flex rounded-lg px-2.5 py-1 text-[10px] font-black uppercase tracking-wider shadow-sm ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </section>
             </div>
@@ -3097,6 +3404,196 @@ export default function App() {
                   </div>
                 );
               })}
+            </div>
+
+            {/* Telegram Alert Settings */}
+            <div className="rounded-3xl bg-white border border-slate-200 shadow-xl overflow-hidden mt-8 transition-all hover:shadow-2xl">
+              {/* Header */}
+              <div className="bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="text-white">
+                  <h3 className="text-2xl font-extrabold flex items-center gap-3">
+                    <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm border border-white/20">
+                      <Send size={24} className="text-white" />
+                    </div>
+                    ការកំណត់ Telegram Alert
+                  </h3>
+                  <p className="text-sm text-blue-50 mt-2 font-medium opacity-90 max-w-xl">
+                    គ្រប់គ្រងការជូនដំណឹងទៅកាន់ Telegram (Bot Token, Chat ID) និងកំណត់កាលវិភាគបញ្ជូនរបាយការណ៍សរុប។
+                  </p>
+                </div>
+                
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    className="sr-only peer"
+                    checked={telegramConfig.enabled}
+                    onChange={(e) => setTelegramConfig(prev => ({ ...prev, enabled: e.target.checked }))}
+                  />
+                  <div className="w-16 h-8 bg-black/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-7 after:w-7 after:transition-all peer-checked:bg-green-400"></div>
+                  <span className="ml-3 text-sm font-bold text-white uppercase tracking-wider">
+                    {telegramConfig.enabled ? 'បើក (On)' : 'បិទ (Off)'}
+                  </span>
+                </label>
+              </div>
+
+              {telegramConfig.enabled && (
+                <div className="p-6 md:p-8 space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
+                  
+                  {/* Connection Section */}
+                  <div className="space-y-5">
+                    <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest flex items-center gap-2 border-b-2 border-slate-100 pb-3">
+                      <Shield size={18} className="text-blue-500" /> ការតភ្ជាប់ (Connection Setup)
+                    </h4>
+                    
+                    <div className="grid gap-6 md:grid-cols-2">
+                      <div className="flex flex-col gap-2 md:col-span-2">
+                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">របៀបផ្ញើ (Delivery Mode)</label>
+                        <div className="flex bg-slate-100 p-1.5 rounded-2xl shadow-inner">
+                          <button
+                            type="button"
+                            onClick={() => setTelegramConfig(prev => ({ ...prev, useProxy: false }))}
+                            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm transition-all ${!telegramConfig.useProxy ? 'bg-white text-blue-600 shadow-md transform scale-[1.01]' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'}`}
+                          >
+                            ⚡ ផ្ញើផ្ទាល់ (Direct Send)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTelegramConfig(prev => ({ ...prev, useProxy: true }))}
+                            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm transition-all ${telegramConfig.useProxy ? 'bg-white text-blue-600 shadow-md transform scale-[1.01]' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'}`}
+                          >
+                            🌐 តាម Proxy Server
+                          </button>
+                        </div>
+                      </div>
+
+                      {!telegramConfig.useProxy ? (
+                        <div className="flex flex-col gap-2 md:col-span-2 group">
+                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Bot Token</label>
+                          <div className="relative">
+                            <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
+                              <Lock size={18} />
+                            </div>
+                            <input
+                              type="text"
+                              value={telegramConfig.botToken || ''}
+                              onChange={(e) => setTelegramConfig(prev => ({ ...prev, botToken: e.target.value }))}
+                              className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
+                              placeholder="ឧទាហរណ៍៖ 8758472072:AAFu4RY..."
+                            />
+                          </div>
+                          <p className="text-[11px] font-medium text-slate-400 pl-1">បង្កើត bot តាមរយៈ <span className="text-blue-500">@BotFather</span> នៅក្នុង Telegram ដើម្បីទទួលបាន Token នេះ។</p>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2 md:col-span-2 group">
+                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Proxy URL</label>
+                          <div className="relative">
+                            <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
+                              <Lock size={18} />
+                            </div>
+                            <input
+                              type="text"
+                              value={telegramConfig.proxyUrl || ''}
+                              onChange={(e) => setTelegramConfig(prev => ({ ...prev, proxyUrl: e.target.value }))}
+                              className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
+                              placeholder="ឧទាហរណ៍៖ http://localhost:8787/telegram/send"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-col gap-2 md:col-span-2 group">
+                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Default Chat ID (គ្រុបគោលដៅ)</label>
+                        <div className="relative">
+                          <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
+                            <User size={18} />
+                          </div>
+                          <input
+                            type="text"
+                            value={telegramConfig.defaultChatId || ''}
+                            onChange={(e) => setTelegramConfig(prev => ({ ...prev, defaultChatId: e.target.value }))}
+                            className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
+                            placeholder="-1001234567890 ឬ 886119797"
+                          />
+                        </div>
+                        <p className="text-[11px] font-medium text-slate-400 pl-1">ស្វែងរក Chat ID តាមរយៈ <span className="text-blue-500">@userinfobot</span> ឬ <span className="text-blue-500">@GetMyChatID_Bot</span>។</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Schedule Section */}
+                  <div className="bg-slate-50 rounded-3xl p-6 md:p-8 border-2 border-slate-100 shadow-inner">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <div>
+                        <h4 className="text-base font-black text-slate-800 flex items-center gap-2">
+                          <Clock size={20} className="text-blue-600" /> កំណត់ម៉ោងផ្ញើរបាយការណ៍ (Scheduled Alert)
+                        </h4>
+                        <p className="text-sm font-medium text-slate-500 mt-2 max-w-lg leading-relaxed">
+                          ផ្ញើសារសរុបការងារនៅសល់ជារៀងរាល់ថ្ងៃនៅម៉ោងដែលបានកំណត់។ <br className="hidden md:block"/>ប្រព័ន្ធនឹងផ្ញើដោយស្វ័យប្រវត្តិ ប្រសិនបើមានផ្ទាំងកម្មវិធីបើកចោលយ៉ាងហោចណាស់មួយ។
+                        </p>
+                      </div>
+                      <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-2 sm:mt-0">
+                        <input
+                          type="checkbox"
+                          className="sr-only peer"
+                          checked={telegramConfig.scheduleEnabled}
+                          onChange={(e) => setTelegramConfig(prev => ({ ...prev, scheduleEnabled: e.target.checked }))}
+                        />
+                        <div className="w-14 h-7 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-600 shadow-inner"></div>
+                      </label>
+                    </div>
+
+                    {telegramConfig.scheduleEnabled && (
+                      <div className="mt-6 pt-6 border-t-2 border-slate-200/60 flex items-center gap-5 animate-in slide-in-from-top-2 duration-300">
+                        <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
+                          <label className="text-sm font-black text-slate-700 uppercase tracking-wider pl-2">ម៉ោង (Time):</label>
+                          <input
+                            type="time"
+                            value={telegramConfig.scheduleTime || '17:00'}
+                            onChange={(e) => setTelegramConfig(prev => ({ ...prev, scheduleTime: e.target.value }))}
+                            className="rounded-xl border-2 border-slate-200 bg-slate-50 px-4 py-2.5 text-base font-black text-blue-700 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 focus:bg-white"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex flex-col-reverse sm:flex-row gap-4 justify-end pt-6 border-t-2 border-slate-100">
+                    <button
+                      type="button"
+                      disabled={testingTelegramConnection}
+                      onClick={handleTestTelegramConnection}
+                      className="inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-6 py-3.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 disabled:opacity-50 active:scale-95"
+                    >
+                      {testingTelegramConnection ? (
+                        <>
+                          <RefreshCw size={18} className="animate-spin text-slate-400" />កំពុងសាកល្បង...
+                        </>
+                      ) : (
+                        <>
+                          <Send size={18} className="text-slate-400" />តេស្តសាកល្បង (Test)
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingTelegramSettings}
+                      onClick={handleSaveTelegramSettings}
+                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-cyan-600 px-8 py-3.5 text-sm font-black text-white transition-all hover:from-blue-700 hover:to-cyan-700 active:scale-95 disabled:opacity-50 shadow-xl shadow-blue-500/30"
+                    >
+                      {savingTelegramSettings ? (
+                        <>
+                          <RefreshCw size={18} className="animate-spin" />កំពុងរក្សាទុក...
+                        </>
+                      ) : (
+                        <>
+                          <Save size={18} />រក្សាទុក (Save)
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
