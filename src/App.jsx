@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { initializeApp } from "firebase/app";
 import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "firebase/auth";
-import { getFirestore, doc, setDoc, updateDoc, getDoc, getDocs, collection, onSnapshot, deleteDoc, query, orderBy } from "firebase/firestore";
+import { getFirestore, doc, setDoc, getDocs, collection, onSnapshot, deleteDoc, query } from "firebase/firestore";
 
 // =====================================================================
 // ការកំណត់ Firebase និងការសម្អាត App ID ដើម្បីការពារ Error
@@ -25,8 +25,8 @@ const fallbackFirebaseConfig = {
 
 let firebaseConfig = fallbackFirebaseConfig;
 try {
-  if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-    firebaseConfig = JSON.parse(__firebase_config);
+  if (globalThis.__firebase_config) {
+    firebaseConfig = JSON.parse(globalThis.__firebase_config);
   }
 } catch (e) {
   console.error("Firebase config parsing error:", e);
@@ -37,7 +37,7 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 // បំប្លែង App ID ឱ្យមានសុវត្ថិភាព (លុបសញ្ញា / ចេញដើម្បីការពារ Error Collection Path)
 const inferredAppId = firebaseConfig?.appId || firebaseConfig?.projectId || 'default-app-id';
-const rawAppId = typeof __app_id !== 'undefined' && __app_id ? String(__app_id) : inferredAppId;
+const rawAppId = globalThis.__app_id ? String(globalThis.__app_id) : inferredAppId;
 const safeAppId = rawAppId.replace(/[^a-zA-Z0-9_-]/g, '-');
 const sharedOrdersCollectionRef = collection(db, 'artifacts', safeAppId, 'public', 'data', 'orders');
 const sharedOrdersCollectionPath = ['artifacts', safeAppId, 'public', 'data', 'orders'].join('/');
@@ -431,7 +431,7 @@ const LoginScreen = ({ onLogin, authError }) => {
   const selectedRoleInfo = loginRoles.find((role) => role.id === selectedRole) || loginRoles[0];
 
   const submitLogin = () => {
-    const ok = onLogin(selectedRole, password);
+    const ok = onLogin(selectedRoleInfo?.id || 'admin', password);
     if (!ok) {
       setLoginError('Invalid password for selected role.');
       return;
@@ -440,16 +440,11 @@ const LoginScreen = ({ onLogin, authError }) => {
     setPassword('');
   };
 
-  useEffect(() => {
+  const selectRole = (roleId) => {
+    setSelectedRole(roleId);
     setLoginError('');
     setPassword('');
-  }, [selectedRole]);
-
-  useEffect(() => {
-    if (!loginRoles.some((role) => role.id === selectedRole)) {
-      setSelectedRole(loginRoles[0]?.id || 'admin');
-    }
-  }, [selectedRole, loginRoles]);
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 relative overflow-hidden font-sans">
@@ -485,7 +480,7 @@ const LoginScreen = ({ onLogin, authError }) => {
                 {loginRoles.map((role) => (
                   <button
                     key={role.id}
-                    onClick={() => setSelectedRole(role.id)}
+                    onClick={() => selectRole(role.id)}
                     className={`w-full p-3 rounded-xl text-sm border-2 transition-all flex items-center gap-3 text-left
                       ${selectedRole === role.id
                         ? 'border-blue-600 bg-blue-50 text-blue-700 shadow-md'
@@ -703,7 +698,7 @@ export default function App() {
 
   const [imageCount, setImageCount] = useState(1);
   const [uploadedImages, setUploadedImages] = useState(Array(1).fill(null));
-  const [mockupMode, setMockupMode] = useState('svg');
+  const [mockupMode] = useState('svg');
 
   const isAdmin = currentRole.id === 'admin';
   const isOperation = currentRole.id === 'operation';
@@ -735,8 +730,8 @@ export default function App() {
   useEffect(() => {
     const initAuth = async () => {
       try {
-        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
+        if (globalThis.__initial_auth_token) {
+          await signInWithCustomToken(auth, globalThis.__initial_auth_token);
         } else {
           await signInAnonymously(auth);
         }
@@ -1046,7 +1041,7 @@ export default function App() {
   // --- Scanner Logic ---
   useEffect(() => {
     let html5QrcodeScanner;
-    if (false) {
+    if (globalThis.__tapavUseLegacyScanner === true && showScanner) {
       setTimeout(() => {
         html5QrcodeScanner = new window.Html5QrcodeScanner(
           "reader", { fps: 10, qrbox: { width: 250, height: 250 } }, false
@@ -1056,7 +1051,7 @@ export default function App() {
           setShowScanner(false);
           showNotification(`បានស្កេន: ${decodedText}`, "success");
           html5QrcodeScanner.clear();
-        }, (errorMessage) => { });
+        }, () => { });
       }, 100);
     }
     return () => {
@@ -1807,7 +1802,7 @@ export default function App() {
     listFilter === 'my_tasks'
       ? `មាន ${filteredOrders.length} ការងារដែលត្រូវធ្វើ`
       : 'គ្រប់គ្រងការផលិតទាំងអស់';
-  const mobileViewTitle =
+  const _mobileViewTitle =
     viewMode === 'form'
       ? (orderInfo.poNumber ? `Order ${orderInfo.poNumber}` : 'បង្កើតការកុម្ម៉ង់')
       : viewMode === 'dashboard'
@@ -2356,7 +2351,7 @@ export default function App() {
 
       {mobileNavOpen && !isGeneratingPDF && (
         <div
-          className="fixed inset-0 z-30 bg-slate-900/40 backdrop-blur-md transition-all duration-300 md:hidden print:hidden"
+          className="fixed inset-0 z-30 bg-slate-900/50 transition-all duration-300 md:hidden print:hidden"
           onClick={() => setMobileNavOpen(false)}
         />
       )}
@@ -2694,20 +2689,23 @@ export default function App() {
 
         <div className="flex min-h-screen flex-1 flex-col md:h-screen">
           {!isGeneratingPDF && (
-            <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-white/40 bg-white/70 px-4 pb-3 pt-[calc(0.85rem+env(safe-area-inset-top))] shadow-sm backdrop-blur-xl md:hidden print:hidden">
-              <button onClick={() => setMobileNavOpen(true)} className="flex items-center gap-3 text-left w-full max-w-[70%] transition hover:opacity-80">
-                <div className="shrink-0 rounded-full border border-blue-100 bg-blue-50 p-2 text-blue-600 shadow-sm">
-                  <User size={18} />
+            <header className="sticky top-0 z-20 bg-[linear-gradient(135deg,#0f172a_0%,#172554_52%,#0f8aa6_100%)] text-white shadow-lg md:hidden print:hidden overflow-hidden rounded-b-3xl">
+              <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(125,211,252,0.15),transparent_40%),radial-gradient(circle_at_bottom_left,rgba(45,212,191,0.1),transparent_40%)]" />
+              <div className="relative flex items-center justify-between gap-3 px-5 pb-5 pt-[calc(1.2rem+env(safe-area-inset-top))]">
+                <button onClick={() => setMobileNavOpen(true)} className="flex items-center gap-3 text-left w-full max-w-[70%] transition hover:opacity-80">
+                  <div className="shrink-0 rounded-full bg-white/10 p-2.5 text-sky-50 shadow-sm backdrop-blur-md border border-white/10">
+                    <User size={20} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-sky-200/90">{currentRoleLabel}</p>
+                    <p className="truncate text-base font-black leading-tight text-white mt-0.5">{todayDateString}</p>
+                  </div>
+                </button>
+                
+                <div className="shrink-0 rounded-full border border-white/10 bg-white/10 px-4 py-2 flex items-center gap-2 shadow-inner backdrop-blur-md">
+                  <span className="h-2 w-2 rounded-full bg-red-400 animate-pulse"></span>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-white">Review: {mobileFocusCount}</p>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-blue-600/80">{currentRoleLabel}</p>
-                  <p className="truncate text-[15px] font-black leading-tight text-slate-900">{mobileViewTitle}</p>
-                </div>
-              </button>
-              
-              <div className="shrink-0 rounded-2xl border border-slate-100 bg-white/90 px-3 py-1.5 text-right shadow-sm">
-                <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">{mobileFocusLabel}</p>
-                <p className="text-base font-black leading-none text-slate-900">{mobileFocusCount}</p>
               </div>
             </header>
           )}
@@ -2931,33 +2929,31 @@ export default function App() {
             </div>
 
             <div className="space-y-4 md:hidden">
-              <section className="relative overflow-hidden rounded-[24px] bg-[linear-gradient(135deg,#0f172a_0%,#172554_52%,#0f8aa6_100%)] p-4 text-white shadow-[0_22px_52px_-34px_rgba(15,23,42,0.82)]">
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(125,211,252,0.22),transparent_34%),radial-gradient(circle_at_bottom_left,rgba(45,212,191,0.16),transparent_42%)]" />
+              <section className="relative overflow-hidden rounded-[28px] border border-white bg-gradient-to-br from-white via-slate-50 to-blue-50 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.08)]">
                 <div className="relative flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-sky-100/65">{currentRoleLabel}</p>
-                    <h2 className="mt-2 text-[28px] font-black leading-[1.08] tracking-tight">{listTitle}</h2>
-                    <p className="mt-2 max-w-[17rem] text-[13px] leading-5 text-sky-100/74">{listDescription}</p>
+                    <h2 className="text-[24px] font-black leading-[1.1] tracking-tight text-slate-800">{listTitle}</h2>
+                    <p className="mt-1.5 max-w-[17rem] text-[13px] leading-5 text-slate-500">{listDescription}</p>
                   </div>
                   {isAdmin && (
-                    <button onClick={handleNewOrder} className="inline-flex shrink-0 items-center gap-2 rounded-[20px] bg-white/12 px-3.5 py-2.5 text-sm font-bold text-white shadow-lg ring-1 ring-white/18 backdrop-blur transition hover:bg-white/18">
-                      <PlusCircle size={15} />
-                      New
+                    <button onClick={handleNewOrder} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2.5 text-[13px] font-black text-white shadow-md shadow-blue-500/30 transition hover:bg-blue-700 active:scale-95">
+                      <PlusCircle size={16} strokeWidth={2.5} />
+                      New Order
                     </button>
                   )}
                 </div>
-                <div className="relative mt-4 grid grid-cols-3 gap-2">
-                  <div className="rounded-[18px] border border-white/12 bg-white/10 px-3 py-2.5 backdrop-blur-md">
-                    <p className="text-[9px] uppercase tracking-[0.18em] text-sky-100/70">All</p>
-                    <p className="mt-1.5 text-[26px] font-black leading-none">{savedOrders.length}</p>
+                <div className="mt-5 grid grid-cols-3 gap-3">
+                  <div className="rounded-[20px] bg-white p-3.5 shadow-sm border border-slate-100">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">All</p>
+                    <p className="mt-1 text-3xl font-black text-slate-800">{savedOrders.length}</p>
                   </div>
-                  <div className="rounded-[18px] border border-white/12 bg-white/10 px-3 py-2.5 backdrop-blur-md">
-                    <p className="text-[9px] uppercase tracking-[0.18em] text-sky-100/70">Live</p>
-                    <p className="mt-1.5 text-[26px] font-black leading-none">{inProductionCount}</p>
+                  <div className="rounded-[20px] bg-white p-3.5 shadow-sm border border-slate-100">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Live</p>
+                    <p className="mt-1 text-3xl font-black text-blue-600">{inProductionCount}</p>
                   </div>
-                  <div className="rounded-[18px] border border-white/12 bg-white/10 px-3 py-2.5 backdrop-blur-md">
-                    <p className="text-[9px] uppercase tracking-[0.18em] text-sky-100/70">{mobileFocusLabel}</p>
-                    <p className="mt-1.5 text-[26px] font-black leading-none">{mobileFocusCount}</p>
+                  <div className="rounded-[20px] bg-gradient-to-br from-indigo-50 to-purple-50 p-3.5 shadow-sm border border-indigo-100">
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-indigo-500 line-clamp-1">{mobileFocusLabel}</p>
+                    <p className="mt-1 text-3xl font-black text-indigo-700">{mobileFocusCount}</p>
                   </div>
                 </div>
               </section>
@@ -2969,10 +2965,10 @@ export default function App() {
                     <input
                       ref={mobileSearchInputRef}
                       type="text"
-                      placeholder="Search PO or customer"
+                      placeholder="ស្វែងរកលេខ PO ឬអតិថិជន"
                       inputMode="search"
                       enterKeyHint="search"
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3.5 pl-10 pr-4 text-base font-medium text-slate-700 outline-none shadow-inner shadow-slate-100/80 transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100"
+                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3.5 pl-10 pr-4 text-[15px] font-medium text-slate-700 outline-none shadow-inner shadow-slate-100/80 transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100 placeholder:text-slate-400"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                     />
@@ -3044,8 +3040,11 @@ export default function App() {
                             <p className="mt-1 text-[15px] font-black text-slate-900">{order.orderInfo.quantity} pcs</p>
                           </div>
                         </div>
-                        <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-slate-50 px-3 py-2.5 shadow-inner">
-                          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Deadline</p>
+                        <div className="mt-3 flex items-center justify-between gap-3 rounded-[16px] bg-slate-50 px-4 py-3 shadow-inner border border-slate-100/60">
+                          <div className="flex items-center gap-2 text-slate-400">
+                            <Clock size={14} />
+                            <p className="text-[10px] font-bold uppercase tracking-[0.18em]">Deadline</p>
+                          </div>
                           <div className="text-right">
                             <p className="text-[13px] font-black text-slate-900">{order.orderInfo.deadline || '-'}</p>
                             <span className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
@@ -3072,7 +3071,7 @@ export default function App() {
                         ) : null}
                       </div>
                     </div>
-                    {false && isAdmin && (
+                    {globalThis.__tapavShowDuplicateDelete === true && isAdmin && (
                       <div className="border-t border-slate-100 px-3.5 py-3 pt-0">
                         <button onClick={(e) => handleDelete(order.id, e)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100">
                           <Trash2 size={16} />
@@ -3859,7 +3858,7 @@ export default function App() {
                           const status = stepInfo.status;
                           const canClick = hasPermission(index);
                           const roleName = ROLES[Object.keys(ROLES).find(k => ROLES[k].id === step.role)]?.label;
-                          const isPrevCompleted = index === 0 || (stepsData[index - 1] && stepsData[index - 1].status === 'completed');
+                          const _isPrevCompleted = index === 0 || (stepsData[index - 1] && stepsData[index - 1].status === 'completed');
                           // Bypass sequential check if startStep is set and index matches or follows
                           const ready = isStepReady(index, stepsData, orderInfo.startStep || 0);
 
@@ -3942,22 +3941,22 @@ export default function App() {
                   <PlusCircle size={24} />
                 </button>
               )}
-              <nav className="fixed inset-x-5 bottom-[calc(1.2rem+env(safe-area-inset-bottom))] z-40 rounded-3xl border border-white/40 bg-white/80 p-2 shadow-[0_8px_40px_rgb(15,23,42,0.12)] backdrop-blur-xl md:hidden print:hidden">
-                <div className={`mx-auto grid max-w-sm gap-1 ${isAdmin ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                  <button onClick={() => { setViewMode('list'); setListFilter('all'); }} className={`flex flex-col items-center justify-center rounded-2xl py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'all' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100/50'}`}>
-                    <Home size={20} />
-                    <span className="mt-1">Orders</span>
+              <nav className="fixed inset-x-5 bottom-[calc(1.2rem+env(safe-area-inset-bottom))] z-40 rounded-3xl border border-slate-100 bg-white p-2 shadow-[0_20px_40px_-15px_rgba(0,0,0,0.15)] md:hidden print:hidden">
+                <div className={`mx-auto grid max-w-sm gap-2 ${isAdmin ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                  <button onClick={() => { setViewMode('list'); setListFilter('all'); }} className={`flex flex-col items-center justify-center rounded-[20px] py-2.5 text-[11px] font-black transition ${viewMode === 'list' && listFilter === 'all' ? 'bg-blue-50 text-blue-600' : 'text-slate-400 hover:bg-slate-50 hover:text-slate-600'}`}>
+                    <Home size={22} strokeWidth={viewMode === 'list' && listFilter === 'all' ? 2.5 : 2} />
+                    <span className="mt-1">ការកុម្ម៉ង់</span>
                   </button>
                   {!isAdmin && (
-                    <button onClick={() => { setViewMode('list'); setListFilter('my_tasks'); }} className={`relative flex flex-col items-center justify-center rounded-2xl py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100/50'}`}>
-                      <Inbox size={20} />
-                      <span className="mt-1">Tasks</span>
-                      {pendingTasksCount > 0 && <span className={`absolute right-3 top-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-black ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-white text-blue-600' : 'bg-red-500 text-white'}`}>{pendingTasksCount}</span>}
+                    <button onClick={() => { setViewMode('list'); setListFilter('my_tasks'); }} className={`relative flex flex-col items-center justify-center rounded-[20px] py-2.5 text-[11px] font-black transition ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-50 text-blue-600' : 'text-slate-400 hover:bg-slate-50 hover:text-slate-600'}`}>
+                      <Inbox size={22} strokeWidth={viewMode === 'list' && listFilter === 'my_tasks' ? 2.5 : 2} />
+                      <span className="mt-1">ការងារ</span>
+                      {pendingTasksCount > 0 && <span className={`absolute right-4 top-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-black shadow-sm ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-600 text-white' : 'bg-red-500 text-white'}`}>{pendingTasksCount}</span>}
                     </button>
                   )}
-                  <button onClick={() => { setViewMode('list'); setListFilter('history'); }} className={`flex flex-col items-center justify-center rounded-2xl py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100/50'}`}>
-                    <History size={20} />
-                    <span className="mt-1">History</span>
+                  <button onClick={() => { setViewMode('list'); setListFilter('history'); }} className={`flex flex-col items-center justify-center rounded-[20px] py-2.5 text-[11px] font-black transition ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-50 text-blue-600' : 'text-slate-400 hover:bg-slate-50 hover:text-slate-600'}`}>
+                    <Clock size={22} strokeWidth={viewMode === 'list' && listFilter === 'history' ? 2.5 : 2} />
+                    <span className="mt-1">ប្រវត្តិ</span>
                   </button>
                 </div>
               </nav>
