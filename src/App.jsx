@@ -1987,7 +1987,7 @@ export default function App() {
 
   const getActionButtonClassName = (tone, variant = 'desktop') => {
     const baseClasses = variant === 'mobile'
-      ? 'inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold text-white shadow-sm transition active:scale-[0.98]'
+      ? 'inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold text-white shadow-md transition active:scale-[0.98]'
       : 'inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-bold text-white shadow-sm transition';
 
     const toneClasses = tone === 'purple'
@@ -2694,27 +2694,20 @@ export default function App() {
 
         <div className="flex min-h-screen flex-1 flex-col md:h-screen">
           {!isGeneratingPDF && (
-            <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-white/60 bg-slate-50/90 px-4 pb-3 pt-[calc(0.85rem+env(safe-area-inset-top))] backdrop-blur md:hidden print:hidden">
-              <button onClick={() => setMobileNavOpen(true)} className="rounded-2xl border border-white/70 bg-white/90 p-2.5 text-gray-700 shadow-sm">
-                <User size={18} />
-              </button>
-              <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-blue-600/80">{currentRoleLabel}</p>
-                <p className="truncate text-base font-black text-slate-900">{mobileViewTitle}</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="rounded-2xl border border-red-200 bg-white/90 p-2.5 text-red-500 shadow-sm transition hover:bg-red-50"
-                  aria-label="Logout"
-                >
-                  <LogOut size={18} />
-                </button>
-                <div className="rounded-2xl bg-white/90 px-3 py-2 text-right shadow-sm">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{mobileFocusLabel}</p>
-                  <p className="text-sm font-black text-slate-900">{mobileFocusCount}</p>
+            <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-white/40 bg-white/70 px-4 pb-3 pt-[calc(0.85rem+env(safe-area-inset-top))] shadow-sm backdrop-blur-xl md:hidden print:hidden">
+              <button onClick={() => setMobileNavOpen(true)} className="flex items-center gap-3 text-left w-full max-w-[70%] transition hover:opacity-80">
+                <div className="shrink-0 rounded-full border border-blue-100 bg-blue-50 p-2 text-blue-600 shadow-sm">
+                  <User size={18} />
                 </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-blue-600/80">{currentRoleLabel}</p>
+                  <p className="truncate text-[15px] font-black leading-tight text-slate-900">{mobileViewTitle}</p>
+                </div>
+              </button>
+              
+              <div className="shrink-0 rounded-2xl border border-slate-100 bg-white/90 px-3 py-1.5 text-right shadow-sm">
+                <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">{mobileFocusLabel}</p>
+                <p className="text-base font-black leading-none text-slate-900">{mobileFocusCount}</p>
               </div>
             </header>
           )}
@@ -3018,7 +3011,7 @@ export default function App() {
                 const deadlineMeta = getDeadlineMeta(order);
                 const { action } = getOrderListUiMeta(order);
                 return (
-                  <div key={order.id} className="overflow-hidden rounded-[24px] border border-white/75 bg-white/95 shadow-[0_18px_38px_-30px_rgba(15,23,42,0.45)]">
+                  <div key={order.id} className="group overflow-hidden rounded-[24px] border border-slate-200/60 bg-gradient-to-b from-white to-slate-50/50 shadow-[0_8px_30px_rgb(15,23,42,0.08)] transition-all active:scale-[0.98]">
                     <div
                       role="button"
                       tabIndex={0}
@@ -3029,46 +3022,46 @@ export default function App() {
                           handleLoad(order);
                         }
                       }}
-                      className="cursor-pointer p-3.5"
+                      className="cursor-pointer p-4"
                     >
-                      <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-slate-400">PO Number</p>
-                          <p className="mt-1 truncate font-mono text-lg font-black text-blue-700">{order.orderInfo.poNumber}</p>
+                          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">PO Number</p>
+                          <p className="mt-1 truncate font-mono text-[19px] font-black text-blue-700">{order.orderInfo.poNumber}</p>
                         </div>
-                        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold shadow-sm ${statusMeta.className}`}>{statusMeta.label}</span>
+                        <span className={`shrink-0 rounded-full px-3 py-1.5 text-[10px] font-black shadow-sm ${statusMeta.className}`}>{statusMeta.label}</span>
                       </div>
-                      <div className="mt-3 rounded-[20px] border border-slate-100 bg-slate-50/85 p-2.5">
+                      <div className="mt-4 rounded-[20px] border border-slate-100 bg-white p-3 shadow-sm">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
-                            <p className="text-[10px] uppercase tracking-[0.18em] text-slate-400">Customer</p>
-                            <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="mt-1 max-w-full truncate text-left text-sm font-semibold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
+                            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Customer</p>
+                            <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="mt-1 max-w-full truncate text-left text-sm font-black text-slate-900 underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
                               {order.orderInfo.customer || '-'}
                             </button>
                           </div>
-                          <div className="rounded-2xl bg-white px-3 py-2 text-right shadow-sm">
-                            <p className="text-[10px] uppercase tracking-[0.16em] text-slate-400">Qty</p>
-                            <p className="mt-1 text-sm font-black text-slate-900">{order.orderInfo.quantity} pcs</p>
+                          <div className="rounded-2xl bg-slate-50 px-3 py-2 text-right shadow-inner">
+                            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Qty</p>
+                            <p className="mt-1 text-[15px] font-black text-slate-900">{order.orderInfo.quantity} pcs</p>
                           </div>
                         </div>
-                        <div className="mt-2 flex items-center justify-between gap-3 rounded-2xl bg-white px-3 py-2.5 shadow-sm">
-                          <p className="text-[10px] uppercase tracking-[0.18em] text-slate-400">Deadline</p>
+                        <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-slate-50 px-3 py-2.5 shadow-inner">
+                          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Deadline</p>
                           <div className="text-right">
-                            <p className="text-sm font-semibold text-slate-900">{order.orderInfo.deadline || '-'}</p>
-                            <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
+                            <p className="text-[13px] font-black text-slate-900">{order.orderInfo.deadline || '-'}</p>
+                            <span className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
                           </div>
                         </div>
                       </div>
                     </div>
-                    <div className="border-t border-slate-100 px-3.5 py-3">
-                      <div className={`grid gap-2 ${(action || isAdmin) ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                        <button type="button" onClick={() => handleLoad(order)} className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:border-slate-300 hover:bg-slate-100 ${isAdmin ? 'order-2' : ''}`}>
-                          <Eye size={16} />
+                    <div className="border-t border-slate-100/80 bg-slate-50/50 px-4 py-3.5">
+                      <div className={`grid gap-3 ${(action || isAdmin) ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                        <button type="button" onClick={() => handleLoad(order)} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 ${isAdmin ? 'order-2' : ''}`}>
+                          <Eye size={18} />
                           Open
                         </button>
                         {isAdmin ? (
-                          <button type="button" onClick={(e) => handleDelete(order.id, e)} className="order-1 flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100">
-                            <Trash2 size={16} />
+                          <button type="button" onClick={(e) => handleDelete(order.id, e)} className="order-1 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-600 shadow-sm transition hover:bg-red-100">
+                            <Trash2 size={18} />
                             លុប Order
                           </button>
                         ) : action ? (
@@ -3912,25 +3905,25 @@ export default function App() {
         )}
 
         {!isGeneratingPDF && viewMode === 'form' && (
-          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/70 bg-white/92 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-20px_60px_-35px_rgba(15,23,42,0.65)] backdrop-blur md:hidden print:hidden">
-            <div className="mx-auto flex max-w-lg items-center gap-2">
-              <button onClick={() => setViewMode('list')} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-700 shadow-sm transition hover:bg-slate-100">
-                <ArrowLeft size={18} />
+          <div className="fixed inset-x-4 bottom-[calc(1.2rem+env(safe-area-inset-bottom))] z-30 rounded-3xl border border-white/40 bg-white/85 p-2 shadow-[0_8px_40px_rgb(15,23,42,0.12)] backdrop-blur-xl md:hidden print:hidden">
+            <div className="mx-auto flex max-w-sm items-center gap-2">
+              <button onClick={() => setViewMode('list')} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 transition hover:bg-slate-200">
+                <ArrowLeft size={20} />
               </button>
               {isOperation && orderInfo.status === 'pending_operation' && (
-                <button onClick={() => openApproveModal({ orderInfo, stepsData })} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-purple-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-purple-500/25">
-                  <Send size={16} />
+                <button onClick={() => openApproveModal({ orderInfo, stepsData })} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-purple-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-purple-500/25">
+                  <Send size={18} />
                   Approve
                 </button>
               )}
               {isAdmin && (
-                <button onClick={handleSave} disabled={saving} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-green-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-green-500/25 disabled:cursor-not-allowed disabled:opacity-70">
-                  <Save size={16} />
+                <button onClick={handleSave} disabled={saving} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-green-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-green-500/25 disabled:cursor-not-allowed disabled:opacity-70">
+                  <Save size={18} />
                   {saving ? 'Saving...' : 'Save'}
                 </button>
               )}
-              <button onClick={handleDownloadPDF} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-blue-500/25">
-                <FileDown size={16} />
+              <button onClick={handleDownloadPDF} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-blue-500/25">
+                <FileDown size={18} />
                 PDF
               </button>
             </div>
@@ -3939,31 +3932,36 @@ export default function App() {
       </main>
 
           {!isGeneratingPDF && viewMode === 'list' && (
-            <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-white/70 bg-white/92 px-3 pb-[calc(0.9rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-20px_60px_-35px_rgba(15,23,42,0.65)] backdrop-blur md:hidden print:hidden">
-              <div className={`mx-auto grid max-w-lg gap-2 ${isAdmin ? 'grid-cols-4' : 'grid-cols-3'}`}>
-                <button onClick={() => { setViewMode('list'); setListFilter('all'); }} className={`flex flex-col items-center justify-center rounded-2xl px-3 py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'all' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-slate-50 text-slate-500'}`}>
-                  <Home size={18} />
-                  <span className="mt-1">Orders</span>
+            <>
+              {isAdmin && (
+                <button
+                  onClick={handleNewOrder}
+                  className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] right-5 z-40 flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-white shadow-[0_8px_30px_rgb(37,99,235,0.4)] transition-transform hover:scale-105 active:scale-95 md:hidden print:hidden"
+                  aria-label="New Order"
+                >
+                  <PlusCircle size={24} />
                 </button>
-                {!isAdmin && (
-                  <button onClick={() => { setViewMode('list'); setListFilter('my_tasks'); }} className={`relative flex flex-col items-center justify-center rounded-2xl px-3 py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-slate-50 text-slate-500'}`}>
-                    <Inbox size={18} />
-                    <span className="mt-1">Tasks</span>
-                    {pendingTasksCount > 0 && <span className={`absolute right-2 top-2 rounded-full px-1.5 py-0.5 text-[10px] font-black ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-white text-blue-600' : 'bg-red-500 text-white'}`}>{pendingTasksCount}</span>}
+              )}
+              <nav className="fixed inset-x-5 bottom-[calc(1.2rem+env(safe-area-inset-bottom))] z-40 rounded-3xl border border-white/40 bg-white/80 p-2 shadow-[0_8px_40px_rgb(15,23,42,0.12)] backdrop-blur-xl md:hidden print:hidden">
+                <div className={`mx-auto grid max-w-sm gap-1 ${isAdmin ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                  <button onClick={() => { setViewMode('list'); setListFilter('all'); }} className={`flex flex-col items-center justify-center rounded-2xl py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'all' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100/50'}`}>
+                    <Home size={20} />
+                    <span className="mt-1">Orders</span>
                   </button>
-                )}
-                <button onClick={() => { setViewMode('list'); setListFilter('history'); }} className={`flex flex-col items-center justify-center rounded-2xl px-3 py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/25' : 'bg-slate-50 text-slate-500'}`}>
-                  <History size={18} />
-                  <span className="mt-1">History</span>
-                </button>
-                {isAdmin && (
-                  <button onClick={handleNewOrder} className="flex flex-col items-center justify-center rounded-2xl bg-slate-50 px-3 py-2.5 text-[11px] font-bold text-slate-500 transition hover:bg-slate-100">
-                    <PlusCircle size={18} />
-                    <span className="mt-1">New</span>
+                  {!isAdmin && (
+                    <button onClick={() => { setViewMode('list'); setListFilter('my_tasks'); }} className={`relative flex flex-col items-center justify-center rounded-2xl py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100/50'}`}>
+                      <Inbox size={20} />
+                      <span className="mt-1">Tasks</span>
+                      {pendingTasksCount > 0 && <span className={`absolute right-3 top-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-black ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-white text-blue-600' : 'bg-red-500 text-white'}`}>{pendingTasksCount}</span>}
+                    </button>
+                  )}
+                  <button onClick={() => { setViewMode('list'); setListFilter('history'); }} className={`flex flex-col items-center justify-center rounded-2xl py-2.5 text-[11px] font-bold transition ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-600 text-white shadow-md' : 'text-slate-500 hover:bg-slate-100/50'}`}>
+                    <History size={20} />
+                    <span className="mt-1">History</span>
                   </button>
-                )}
-              </div>
-            </nav>
+                </div>
+              </nav>
+            </>
           )}
         </div>
       </div>
