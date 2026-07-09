@@ -2602,7 +2602,7 @@ export default function App() {
       </aside>
 
       {mobileNavOpen && !isGeneratingPDF && (
-        <div className="fixed inset-x-4 top-[calc(4.8rem+env(safe-area-inset-top))] z-40 rounded-[28px] border border-white/70 bg-white/95 p-4 shadow-[0_24px_60px_-28px_rgba(15,23,42,0.65)] backdrop-blur md:hidden print:hidden">
+        <div className="fixed inset-x-4 top-[calc(4.8rem+env(safe-area-inset-top))] z-40 rounded-[28px] border border-white bg-white p-4 shadow-[0_24px_60px_-28px_rgba(15,23,42,0.65)] md:hidden print:hidden">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="rounded-2xl bg-blue-100 p-2.5 text-blue-600">
