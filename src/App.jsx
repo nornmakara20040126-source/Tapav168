@@ -812,6 +812,7 @@ export default function App() {
   const qrScannerClosingRef = useRef(false);
   const backupFileInputRef = useRef(null);
   const voiceRecognitionRef = useRef(null);
+  const descriptionTextareaRef = useRef(null);
   const closeConfirmDialog = () => setConfirmDialog({ ...EMPTY_CONFIRM_DIALOG });
 
   const recordAuditLog = async (action, poNumber = '', details = '') => {
@@ -848,7 +849,8 @@ export default function App() {
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      showNotification('Browser នេះមិនគាំទ្រ Voice Typing ទេ។ សូមប្រើ Google Chrome។', 'warning');
+      descriptionTextareaRef.current?.focus();
+      showNotification('សូមចុច Microphone លើ keyboard របស់ iPhone ដើម្បីនិយាយជំនួស។', 'warning');
       return;
     }
 
@@ -4106,7 +4108,7 @@ export default function App() {
                               <div className="p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-medium" style={{ lineHeight: '2.2', fontFamily: '"Noto Sans Khmer", sans-serif', unicodeBidi: 'plaintext' }}>{renderMixedText(specs.description)}</div>
                             ) : (
                               <div className="relative">
-                                <textarea disabled={!isAdmin} className={`w-full p-2 pr-12 border rounded-lg text-sm leading-7 focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100' : ''}`} rows="5" placeholder="សរសេរលម្អិតពីអាវ (ម៉ូត, ពណ៌, របៀបដេរ...)" value={specs.description} onChange={(e) => setSpecs({ ...specs, description: e.target.value })} />
+                                <textarea ref={descriptionTextareaRef} disabled={!isAdmin} className={`w-full p-2 pr-12 border rounded-lg text-sm leading-7 focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100' : ''}`} rows="5" placeholder="សរសេរលម្អិតពីអាវ (ម៉ូត, ពណ៌, របៀបដេរ...)" value={specs.description} onChange={(e) => setSpecs({ ...specs, description: e.target.value })} />
                                 {isAdmin && (
                                   <button type="button" onClick={toggleDescriptionVoiceInput} className={`absolute bottom-3 right-3 rounded-full p-2 transition ${isListeningDescription ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-blue-50 text-blue-600 hover:bg-blue-100'}`} aria-label={isListeningDescription ? 'Stop voice typing' : 'Start voice typing'} title={isListeningDescription ? 'កំពុងស្តាប់... ចុចដើម្បីបញ្ឈប់' : 'សរសេរដោយសម្លេង'}>
                                     <Mic size={18} />
