@@ -4,11 +4,11 @@ import {
   Clock, User, Phone, FileText, Upload, Image as ImageIcon, Palette,
   Save, History, RefreshCw, Trash2, AlertCircle, Shield, Lock, Search,
   ArrowLeft, LayoutList, Calculator, QrCode, FileDown, Play, CheckSquare,
-  X, Home, PlusCircle, Settings, LogOut, Eye, Inbox, ArrowRight, ScanLine, AlertTriangle, Camera, Edit3, Grid, Ruler, Box, Send, CornerDownRight, Archive
+  X, Home, PlusCircle, Settings, LogOut, Eye, Inbox, ArrowRight, ScanLine, AlertTriangle, Camera, Edit3, Grid, Ruler, Box, Send, CornerDownRight, Archive, Mic
 } from 'lucide-react';
 import { initializeApp } from "firebase/app";
 import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "firebase/auth";
-import { getFirestore, doc, setDoc, getDocs, collection, onSnapshot, deleteDoc, query } from "firebase/firestore";
+import { getFirestore, doc, setDoc, getDocs, collection, onSnapshot, deleteDoc, query, addDoc } from "firebase/firestore";
 
 // =====================================================================
 // ការកំណត់ Firebase និងការសម្អាត App ID ដើម្បីការពារ Error
@@ -229,7 +229,7 @@ const PRESET_COLORS = [
 ];
 
 const STYLE_OPTIONS = [
-  "None", "IND(1)", "IND(2)", "IND IAA", "3 INIAA", "3S",
+  "None", "Lead", "IND(1)", "IND(2)", "IND IAA", "3 INIAA", "3S",
   "2S", "BD", "BONG TAI", "XDT", "1S",
   "3 MM(1)", "4 M", "3 MM", "2MM", "3 M"
 ];
@@ -408,6 +408,7 @@ const base64ToBlob = (base64Data, contentType = '') => {
 };
 
 const telegramConfigDocRef = doc(sharedOrdersCollectionRef, '_config_telegram');
+const auditLogsCollectionRef = collection(db, 'artifacts', safeAppId, 'public', 'data', 'audit_logs');
 
 const PO_NUMBER_PATTERN = /^PO(\d{5})$/i;
 const formatPONumber = (sequence) => `PO${String(sequence).padStart(5, '0')}`;
@@ -772,12 +773,15 @@ export default function App() {
   });
   const [savingTelegramSettings, setSavingTelegramSettings] = useState(false);
   const [testingTelegramConnection, setTestingTelegramConnection] = useState(false);
+  const [isListeningDescription, setIsListeningDescription] = useState(false);
   const [user, setUser] = useState(null);
   const [authError, setAuthError] = useState('');
   const [isLoggedIn, setIsLoggedIn] = useState(persistedRoleSession.isLoggedIn);
   const [currentRole, setCurrentRole] = useState(persistedRoleSession.currentRole);
   const [saving, setSaving] = useState(false);
   const [savedOrders, setSavedOrders] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [backupImporting, setBackupImporting] = useState(false);
   const [notification, setNotification] = useState(null);
   const [viewMode, setViewMode] = useState('list');
   const [listFilter, setListFilter] = useState(persistedRoleSession.listFilter);
@@ -806,7 +810,78 @@ export default function App() {
   const migratedLegacyUidsRef = useRef(new Set());
   const qrScannerRef = useRef(null);
   const qrScannerClosingRef = useRef(false);
+  const backupFileInputRef = useRef(null);
+  const voiceRecognitionRef = useRef(null);
   const closeConfirmDialog = () => setConfirmDialog({ ...EMPTY_CONFIRM_DIALOG });
+
+  const recordAuditLog = async (action, poNumber = '', details = '') => {
+    try {
+      await addDoc(auditLogsCollectionRef, sanitizeForFirestore({
+        action,
+        poNumber: poNumber || '',
+        details: details || '',
+        role: currentRole.id,
+        timestamp: new Date().toISOString(),
+      }));
+    } catch (error) {
+      console.warn('Audit log failed:', error);
+    }
+  };
+
+  const downloadJsonFile = (filename, data) => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const toggleDescriptionVoiceInput = () => {
+    if (isListeningDescription) {
+      voiceRecognitionRef.current?.stop();
+      return;
+    }
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      showNotification('Browser នេះមិនគាំទ្រ Voice Typing ទេ។ សូមប្រើ Google Chrome។', 'warning');
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'km-KH';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.onstart = () => setIsListeningDescription(true);
+    recognition.onresult = (event) => {
+      const transcript = Array.from(event.results)
+        .map((result) => result[0]?.transcript || '')
+        .join(' ')
+        .trim();
+      if (transcript) {
+        setSpecs((prev) => ({
+          ...prev,
+          description: prev.description ? `${prev.description.trim()} ${transcript}` : transcript,
+        }));
+      }
+    };
+    recognition.onerror = (event) => {
+      if (event.error !== 'aborted' && event.error !== 'no-speech') {
+        showNotification(`Voice typing មិនបានសម្រេច: ${event.error}`, 'error');
+      }
+      setIsListeningDescription(false);
+    };
+    recognition.onend = () => {
+      setIsListeningDescription(false);
+      voiceRecognitionRef.current = null;
+    };
+    voiceRecognitionRef.current = recognition;
+    recognition.start();
+  };
 
   const getPreferredSearchInput = () => {
     if (typeof window === 'undefined') {
@@ -1013,6 +1088,23 @@ export default function App() {
     });
     return () => unsubscribe();
   }, [user, orderInfo.poNumber, viewMode]);
+
+  useEffect(() => {
+    if (!user || !isAdmin) {
+      setAuditLogs([]);
+      return undefined;
+    }
+
+    const unsubscribe = onSnapshot(query(auditLogsCollectionRef), (snapshot) => {
+      const logs = snapshot.docs.map((logDoc) => ({ id: logDoc.id, ...logDoc.data() }));
+      logs.sort((a, b) => new Date(b.timestamp || 0) - new Date(a.timestamp || 0));
+      setAuditLogs(logs.slice(0, 200));
+    }, (error) => {
+      console.warn('Audit log read failed:', error);
+    });
+
+    return () => unsubscribe();
+  }, [user, isAdmin]);
 
   useEffect(() => {
     let total = 0;
@@ -2419,6 +2511,11 @@ export default function App() {
         imagesToSave?.[0] || null
       );
       showNotification("Saved successfully");
+      void recordAuditLog(
+        savedOrders.some((order) => order.orderInfo?.poNumber === finalOrderInfo.poNumber) ? 'UPDATE_ORDER' : 'CREATE_ORDER',
+        finalOrderInfo.poNumber,
+        `${finalOrderInfo.customer || '-'} (${finalOrderInfo.quantity || 0} pcs)`
+      );
       setViewMode('list');
     } catch (error) {
       console.error("Save failed:", error);
@@ -2428,6 +2525,47 @@ export default function App() {
         showNotification(`Save failed: ${error?.message || 'Unknown error'}`, 'error');
       }
     } finally { setSaving(false); }
+  };
+
+  const handleExportBackup = () => {
+    const backup = {
+      format: 'tapav-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      orders: savedOrders.map(({ id, ...order }) => order),
+    };
+    downloadJsonFile(`tapav-backup-${new Date().toISOString().slice(0, 10)}.json`, backup);
+    void recordAuditLog('EXPORT_BACKUP', '', `${savedOrders.length} orders`);
+    showNotification(`Backup បានទាញយក (${savedOrders.length} orders)`, 'success');
+  };
+
+  const handleImportBackup = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setBackupImporting(true);
+    try {
+      const backup = JSON.parse(await file.text());
+      if (backup?.format !== 'tapav-backup' || !Array.isArray(backup.orders)) {
+        throw new Error('Invalid Tapav backup file');
+      }
+
+      const orders = backup.orders.filter((order) => order?.orderInfo?.poNumber);
+      if (!orders.length) throw new Error('Backup has no valid orders');
+
+      for (const order of orders) {
+        await setDoc(getSharedOrderDocRef(order.orderInfo.poNumber), sanitizeForFirestore(order), { merge: true });
+      }
+
+      await recordAuditLog('IMPORT_BACKUP', '', `${orders.length} orders`);
+      showNotification(`Backup បានស្តារឡើងវិញ (${orders.length} orders)`, 'success');
+    } catch (error) {
+      console.error('Backup import failed:', error);
+      showNotification(`Import backup មិនបានសម្រេច: ${error.message}`, 'error');
+    } finally {
+      setBackupImporting(false);
+    }
   };
 
   const handleLoad = (order) => {
@@ -2466,6 +2604,7 @@ export default function App() {
       onConfirm: async () => {
         try {
           await deleteDoc(getSharedOrderDocRef(poNumber));
+          void recordAuditLog('DELETE_ORDER', poNumber, 'Order deleted');
           showNotification("លុបបានជោគជ័យ");
           closeConfirmDialog();
         } catch (error) { showNotification("បរាជ័យ", 'error'); }
@@ -2784,6 +2923,7 @@ export default function App() {
             <button onClick={() => { setViewMode('list'); setListFilter('history'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><History size={20} /> <span>ប្រវត្តិ {isAdmin && "(ចប់រួចរាល់)"}</span></div></button>
             <button onClick={() => setViewMode('report')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'report' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><FileText size={20} /> <span>Report</span></div></button>
             <button onClick={() => setViewMode('archive')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'archive' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Archive size={20} /> <span>Archive</span></div>{archivedOrders.length > 0 && <span className="bg-slate-200 text-slate-700 text-xs font-bold px-2 py-0.5 rounded-full">{archivedOrders.length}</span>}</button>
+            {isAdmin && <button onClick={() => setViewMode('backup')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${viewMode === 'backup' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><Archive size={20} /> <span>Backup & Audit</span></button>}
             {isAdmin && <button onClick={() => setViewMode('users')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'users' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Settings size={20} /> <span>User Login</span></div></button>}
             {isAdmin && <button onClick={handleNewOrder} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${viewMode === 'form' && !orderInfo.id ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><PlusCircle size={20} /><span>បង្កើតថ្មី</span></button>}
           </nav>
@@ -2859,6 +2999,14 @@ export default function App() {
               >
                 Archive
               </button>
+              {isAdmin && (
+                <button
+                  onClick={() => { setViewMode('backup'); setMobileNavOpen(false); }}
+                  className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'backup' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
+                >
+                  Backup & Audit
+                </button>
+              )}
               {isAdmin && (
                 <button
                   onClick={() => { setViewMode('users'); setMobileNavOpen(false); }}
@@ -3543,6 +3691,73 @@ export default function App() {
               </div>
             )}
 
+            {viewMode === 'backup' && isAdmin && (
+              <div className="mx-auto max-w-6xl space-y-5 print:hidden">
+                <div>
+                  <h2 className="text-xl font-bold text-gray-800 md:text-2xl">Backup & Audit Log</h2>
+                  <p className="mt-1 text-sm text-gray-500">ទាញយក backup ឬពិនិត្យប្រវត្តិការកែប្រែទិន្នន័យ។</p>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="rounded-2xl border border-blue-100 bg-white p-5 shadow-sm">
+                    <div className="mb-4 flex items-center gap-3">
+                      <div className="rounded-xl bg-blue-50 p-2 text-blue-600"><FileDown size={22} /></div>
+                      <div>
+                        <h3 className="font-bold text-slate-900">Export Backup</h3>
+                        <p className="text-xs text-slate-500">រក្សាទុក {savedOrders.length} orders ជា JSON file</p>
+                      </div>
+                    </div>
+                    <button type="button" onClick={handleExportBackup} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-blue-700">
+                      <FileDown size={18} /> ទាញយក Backup
+                    </button>
+                  </div>
+
+                  <div className="rounded-2xl border border-amber-100 bg-white p-5 shadow-sm">
+                    <div className="mb-4 flex items-center gap-3">
+                      <div className="rounded-xl bg-amber-50 p-2 text-amber-600"><Upload size={22} /></div>
+                      <div>
+                        <h3 className="font-bold text-slate-900">Import Backup</h3>
+                        <p className="text-xs text-slate-500">ស្តារ orders ពី JSON backup file</p>
+                      </div>
+                    </div>
+                    <input ref={backupFileInputRef} type="file" accept="application/json,.json" onChange={handleImportBackup} className="hidden" />
+                    <button type="button" disabled={backupImporting} onClick={() => backupFileInputRef.current?.click()} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-bold text-amber-700 transition hover:bg-amber-100 disabled:opacity-60">
+                      <Upload size={18} /> {backupImporting ? 'កំពុងស្តារ...' : 'ជ្រើសរើស Backup'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="border-b border-slate-100 px-5 py-4">
+                    <h3 className="font-bold text-slate-900">Audit Log</h3>
+                    <p className="mt-1 text-xs text-slate-500">បង្ហាញប្រវត្តិចុងក្រោយរហូតដល់ 200 សកម្មភាព</p>
+                  </div>
+                  {auditLogs.length === 0 ? (
+                    <p className="p-8 text-center text-sm italic text-slate-400">មិនទាន់មានប្រវត្តិ</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="bg-slate-50 text-xs font-bold uppercase text-slate-500">
+                          <tr><th className="px-5 py-3">Time</th><th className="px-5 py-3">Action</th><th className="px-5 py-3">PO</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Details</th></tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {auditLogs.map((log) => (
+                            <tr key={log.id} className="hover:bg-slate-50">
+                              <td className="whitespace-nowrap px-5 py-3 text-xs text-slate-500">{log.timestamp ? new Date(log.timestamp).toLocaleString() : '-'}</td>
+                              <td className="px-5 py-3 font-bold text-blue-700">{log.action || '-'}</td>
+                              <td className="px-5 py-3 font-mono text-xs text-slate-700">{log.poNumber || '-'}</td>
+                              <td className="px-5 py-3 text-xs font-semibold text-slate-500">{log.role || '-'}</td>
+                              <td className="px-5 py-3 text-slate-600">{log.details || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {viewMode === 'users' && isAdmin && (
               <div className="mx-auto max-w-5xl space-y-5 print:hidden">
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
@@ -3890,7 +4105,14 @@ export default function App() {
                             {isGeneratingPDF ? (
                               <div className="p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-medium" style={{ lineHeight: '2.2', fontFamily: '"Noto Sans Khmer", sans-serif', unicodeBidi: 'plaintext' }}>{renderMixedText(specs.description)}</div>
                             ) : (
-                              <textarea disabled={!isAdmin} className={`w-full p-2 border rounded-lg text-sm leading-7 focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100' : ''}`} rows="5" placeholder="សរសេរលម្អិតពីអាវ (ម៉ូត, ពណ៌, របៀបដេរ...)" value={specs.description} onChange={(e) => setSpecs({ ...specs, description: e.target.value })} />
+                              <div className="relative">
+                                <textarea disabled={!isAdmin} className={`w-full p-2 pr-12 border rounded-lg text-sm leading-7 focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100' : ''}`} rows="5" placeholder="សរសេរលម្អិតពីអាវ (ម៉ូត, ពណ៌, របៀបដេរ...)" value={specs.description} onChange={(e) => setSpecs({ ...specs, description: e.target.value })} />
+                                {isAdmin && (
+                                  <button type="button" onClick={toggleDescriptionVoiceInput} className={`absolute bottom-3 right-3 rounded-full p-2 transition ${isListeningDescription ? 'bg-red-100 text-red-600 animate-pulse' : 'bg-blue-50 text-blue-600 hover:bg-blue-100'}`} aria-label={isListeningDescription ? 'Stop voice typing' : 'Start voice typing'} title={isListeningDescription ? 'កំពុងស្តាប់... ចុចដើម្បីបញ្ឈប់' : 'សរសេរដោយសម្លេង'}>
+                                    <Mic size={18} />
+                                  </button>
+                                )}
+                              </div>
                             )}
                             {!isGeneratingPDF && <div className="hidden print:block p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-medium" style={{ lineHeight: '2.2', fontFamily: '"Noto Sans Khmer", sans-serif', unicodeBidi: 'plaintext' }}>{renderMixedText(specs.description)}</div>}
                           </div>
