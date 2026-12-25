@@ -44,6 +44,44 @@ const sharedOrdersCollectionPath = ['artifacts', safeAppId, 'public', 'data', 'o
 const getSharedOrderDocRef = (poNumber) => doc(sharedOrdersCollectionRef, poNumber);
 const getLegacyOrdersCollectionRef = (uid) => collection(db, 'artifacts', safeAppId, 'users', uid, 'orders');
 
+const TelegramCustomerIcon = ({ phone, size = 18, showLabel = false }) => {
+  const normalizedPhone = String(phone || '').replace(/[^\d+]/g, '');
+  if (!normalizedPhone) return null;
+
+  return (
+    <a
+      href={`https://t.me/${encodeURIComponent(normalizedPhone)}`}
+      target="_blank"
+      rel="noreferrer"
+      aria-label="Open customer in Telegram"
+      className="inline-flex items-center gap-1 text-sky-500 transition hover:text-sky-700"
+    >
+      <Send size={size} />
+      {showLabel && <span className="text-xs font-medium">Telegram</span>}
+    </a>
+  );
+};
+
+const SIZE_ORDERS = {
+  adult: ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL'],
+  kids: ['2', '4', '6', '8', '10', '12'],
+};
+
+const getOrderedSizeKeys = (sizeMap, category) => {
+  const preferredOrder = category.includes('kids') ? SIZE_ORDERS.kids : SIZE_ORDERS.adult;
+  const keys = Object.keys(sizeMap || {});
+  return [
+    ...preferredOrder.filter((size) => keys.includes(size)),
+    ...keys.filter((size) => !preferredOrder.includes(size)),
+  ];
+};
+
+const renderMixedText = (value) => String(value || '').split(/([A-Za-z0-9]+)/g).map((part, index) => (
+  /[A-Za-z0-9]/.test(part)
+    ? <span key={index} style={{ display: 'inline-block', marginInline: '0.12em', fontFamily: 'Arial, sans-serif' }}>{part}</span>
+    : <React.Fragment key={index}>{part}</React.Fragment>
+));
+
 // តួនាទីអ្នកប្រើប្រាស់ (User Roles)
 const ROLES = {
   ADMIN: { id: 'admin', label: 'Admin (អ្នកគ្រប់គ្រង)', permissions: 'all' },
@@ -420,8 +458,161 @@ const formatDate = (isoString) => {
   return date.toLocaleDateString('km-KH') + ' ' + date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
 };
 
+
+// Customer Tracking Portal
+const CustomerTrackingPortal = ({ savedOrders, onBack }) => {
+  const [searchPo, setSearchPo] = React.useState('');
+  const [result, setResult] = React.useState(null);
+  const [searched, setSearched] = React.useState(false);
+
+  const handleSearch = () => {
+    if (!searchPo.trim()) return;
+    const found = savedOrders.find(o => o.orderInfo?.poNumber?.toLowerCase() === searchPo.trim().toLowerCase());
+    setResult(found || null);
+    setSearched(true);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col items-center p-4 sm:p-8 font-sans">
+      <div className="w-full max-w-2xl bg-white rounded-3xl shadow-xl border border-slate-200 overflow-hidden mt-2 sm:mt-10">
+        <div className="bg-gradient-to-br from-blue-700 via-blue-600 to-cyan-500 p-6 sm:p-8 text-white relative">
+          <button onClick={onBack} className="absolute top-4 left-4 p-2 bg-white/20 hover:bg-white/30 rounded-xl transition-colors">
+            <ArrowLeft size={20} />
+          </button>
+          <div className="text-center mt-4">
+            <div className="w-16 h-16 bg-white/20 border border-white/30 rounded-2xl mx-auto flex items-center justify-center mb-4">
+              <Package size={32} />
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold mb-2">តាមដានការកុម្ម៉ង់</h1>
+            <p className="text-blue-100 text-sm">Customer Order Tracking Portal</p>
+          </div>
+        </div>
+
+        <div className="p-6 sm:p-8">
+          <div className="flex gap-2">
+            <input 
+              type="text"
+              placeholder="វាយបញ្ចូលលេខ PO Number..."
+              value={searchPo}
+              onChange={(e) => setSearchPo(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
+              className="flex-1 px-4 py-3 border-2 border-slate-200 rounded-xl focus:border-blue-500 focus:outline-none bg-slate-50 text-slate-800"
+            />
+            <button 
+              onClick={handleSearch}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-bold transition-colors flex items-center gap-2 shadow-lg shadow-blue-600/20"
+            >
+              <Search size={20} />
+              <span className="hidden sm:inline">ស្វែងរក</span>
+            </button>
+          </div>
+
+          {searched && (
+            <div className="mt-8 animate-in fade-in slide-in-from-bottom-4 duration-500 text-slate-800">
+              {!result ? (
+                <div className="text-center p-8 bg-red-50 rounded-2xl border border-red-100">
+                  <AlertCircle size={40} className="text-red-500 mx-auto mb-3" />
+                  <p className="text-red-700 font-bold">រកមិនឃើញអូដឺរនេះទេ!</p>
+                  <p className="text-red-500 text-sm mt-1">សូមពិនិត្យមើលលេខ PO ម្ដងទៀត។</p>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 flex justify-between items-center flex-wrap gap-4 shadow-inner">
+                    <div>
+                      <p className="text-xs text-slate-500 uppercase font-bold mb-1">អតិថិជន (Customer)</p>
+                      <p className="font-bold text-lg text-slate-800">{result.orderInfo.customer || '-'}</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs text-slate-500 uppercase font-bold mb-1">លេខ PO</p>
+                      <p className="font-bold text-blue-600 text-lg">{result.orderInfo.poNumber}</p>
+                    </div>
+                    <div className="w-full h-px bg-slate-200 my-1" />
+                    <div>
+                      <p className="text-xs text-slate-500 uppercase font-bold mb-1">ចំនួនសរុប</p>
+                      <p className="font-bold text-slate-800">{result.orderInfo.quantity} pcs</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-xs text-slate-500 uppercase font-bold mb-1">ថ្ងៃប្រគល់ (Deadline)</p>
+                      <p className="font-bold text-red-600">{formatDate(result.orderInfo.deadline).split(' ')[0] || '-'}</p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="font-bold text-slate-700 mb-5 flex items-center gap-2">
+                      <LayoutList size={18} className="text-blue-600" /> ដំណើរការផលិតកម្ម (Production Status)
+                    </h3>
+                    <div className="relative border-l-2 border-slate-200 ml-4 space-y-6 py-2">
+                      {STEPS.map((step, index) => {
+                        const stepData = result.stepsData?.[index];
+                        const isCompleted = stepData?.status === 'completed';
+                        const isInProgress = stepData?.status === 'in_progress';
+                        
+                        let stepState = 'pending';
+                        if (isCompleted) stepState = 'completed';
+                        else if (isInProgress) stepState = 'active';
+                        else {
+                           const isReady = index === (result.orderInfo.startStep || 0) || (index > 0 && result.stepsData?.[index-1]?.status === 'completed');
+                           if (isReady && result.orderInfo.status === 'production') stepState = 'ready';
+                        }
+                        
+                        if (stepState === 'pending') return null;
+                        
+                        return (
+                          <div key={index} className="relative pl-6">
+                            <div className={`absolute -left-[9px] top-4 w-4 h-4 rounded-full border-2 bg-white transition-colors duration-300
+                              ${stepState === 'completed' ? 'border-green-500 bg-green-500' : 
+                                stepState === 'active' || stepState === 'ready' ? 'border-blue-500 bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.8)]' : 
+                                'border-slate-300'}`} 
+                            />
+                            <div className={`p-4 rounded-xl border transition-all duration-300 ${
+                                stepState === 'completed' ? 'bg-green-50 border-green-200 shadow-sm' :
+                                stepState === 'active' || stepState === 'ready' ? 'bg-blue-50 border-blue-200 shadow-md ring-1 ring-blue-500/20' :
+                                'bg-slate-50 border-slate-100 opacity-60'
+                              }`}>
+                              <p className={`font-bold ${
+                                stepState === 'completed' ? 'text-green-700' :
+                                stepState === 'active' || stepState === 'ready' ? 'text-blue-700' :
+                                'text-slate-500'
+                              }`}>{step.label}</p>
+                              {stepState === 'completed' && stepData?.completedAt && (
+                                <p className="text-xs text-green-600 mt-1.5 flex items-center gap-1.5 font-medium">
+                                  <CheckCircle size={14} /> បញ្ចប់នៅ {formatDate(stepData.completedAt)}
+                                </p>
+                              )}
+                              {(stepState === 'active' || stepState === 'ready') && (
+                                <p className="text-xs text-blue-600 mt-1.5 flex items-center gap-1.5 font-medium">
+                                  <Clock size={14} /> កំពុងដំណើរការ (In Progress)
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                      {result.orderInfo.status === 'pending_operation' && (
+                        <div className="relative pl-6">
+                          <div className="absolute -left-[9px] top-4 w-4 h-4 rounded-full border-2 bg-white border-blue-500 bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.8)]" />
+                          <div className="p-4 rounded-xl border bg-blue-50 border-blue-200 shadow-md">
+                            <p className="font-bold text-blue-700">រង់ចាំការអនុម័ត (Pending Approval)</p>
+                            <p className="text-xs text-blue-600 mt-1.5 flex items-center gap-1.5 font-medium">
+                              <Clock size={14} /> កំពុងរង់ចាំចាត់ចែងការងារចូលផលិតកម្ម...
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // Login Screen Component
-const LoginScreen = ({ onLogin, authError }) => {
+const LoginScreen = ({ onLogin, authError, onCustomerTrack }) => {
   const [selectedRole, setSelectedRole] = useState('admin');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -598,6 +789,7 @@ export default function App() {
 
   // Printing & Modal States
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
+  const [isCustomerPortal, setIsCustomerPortal] = useState(false);
   const contentRef = useRef(null);
   const [receiveModal, setReceiveModal] = useState({ show: false, order: null, stepIndex: null, quantity: 0, sizes: {} });
   const [confirmDialog, setConfirmDialog] = useState({ ...EMPTY_CONFIRM_DIALOG });
@@ -689,8 +881,8 @@ export default function App() {
       female: { 'XS': 0, 'S': 0, 'M': 0, 'L': 0, 'XL': 0, 'XXL': 0, 'XXXL': 0 },
       kids_male: { '2': 0, '4': 0, '6': 0, '8': 0, '10': 0, '12': 0 },
       kids_female: { '2': 0, '4': 0, '6': 0, '8': 0, '10': 0, '12': 0 }
-      },
-      customItems: [{ name: '', quantity: 0 }]
+    },
+    customItems: [{ name: '', quantity: 0 }]
   });
 
   const [stepsData, setStepsData] = useState({});
@@ -1161,15 +1353,21 @@ export default function App() {
       );
 
       const element = contentRef.current;
+      const filename = `${orderInfo.poNumber}_${orderInfo.customer}.pdf`;
       const opt = {
-        margin: 5,
-        filename: `${orderInfo.poNumber}_${orderInfo.customer}.pdf`,
         image: { type: 'jpeg', quality: 0.98 },
         html2canvas: { scale: 2, useCORS: true },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        pagebreak: { mode: ['css'] },
       };
 
-      await window.html2pdf().set(opt).from(element).save();
+      const pdf = await window.html2pdf().set({
+        ...opt,
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait', compress: true },
+      }).from(element).toPdf().get('pdf');
+      while (pdf.internal.getNumberOfPages() > 1) {
+        pdf.deletePage(pdf.internal.getNumberOfPages());
+      }
+      pdf.save(filename);
       showNotification("Downloaded PDF successfully.", "success");
     } catch (err) {
       console.error(err);
@@ -1557,15 +1755,15 @@ export default function App() {
       const now = new Date();
       const currentHour = now.getHours();
       const currentMinute = now.getMinutes();
-      
+
       const [scheduleHour, scheduleMinute] = telegramConfig.scheduleTime.split(':').map(Number);
-      
+
       const todayDateString = now.toLocaleDateString('en-CA'); // Gets YYYY-MM-DD locally
-      
+
       if (currentHour > scheduleHour || (currentHour === scheduleHour && currentMinute >= scheduleMinute)) {
         if (telegramConfig.lastScheduledDate !== todayDateString) {
           console.log('Time reached. Sending scheduled Telegram alert...');
-          
+
           try {
             // Optimistic update to prevent duplicate sends
             setTelegramConfig(prev => ({ ...prev, lastScheduledDate: todayDateString }));
@@ -1807,17 +2005,17 @@ export default function App() {
       ? (orderInfo.poNumber ? `Order ${orderInfo.poNumber}` : 'បង្កើតការកុម្ម៉ង់')
       : viewMode === 'dashboard'
         ? 'Dashboard'
-      : viewMode === 'report'
-        ? 'Report'
-      : viewMode === 'archive'
-        ? 'Archive'
-      : viewMode === 'users'
-        ? 'User Login'
-      : listFilter === 'my_tasks'
-        ? 'ការងារខ្ញុំ'
-        : listFilter === 'history'
-          ? 'ប្រវត្តិ'
-          : 'ការកុម្ម៉ង់ទាំងអស់';
+        : viewMode === 'report'
+          ? 'Report'
+          : viewMode === 'archive'
+            ? 'Archive'
+            : viewMode === 'users'
+              ? 'User Login'
+              : listFilter === 'my_tasks'
+                ? 'ការងារខ្ញុំ'
+                : listFilter === 'history'
+                  ? 'ប្រវត្តិ'
+                  : 'ការកុម្ម៉ង់ទាំងអស់';
 
   const mobileFocusCount = isAdmin || isOperation ? pendingApprovalCount : pendingTasksCount;
   const mobileFocusLabel = isAdmin || isOperation ? 'Awaiting Review' : 'My Tasks';
@@ -2107,8 +2305,8 @@ export default function App() {
     const parsedNextStepIndex = parseInt(selectedNextStepIndex, 10);
     const effectiveNextStepIndex =
       Number.isFinite(parsedNextStepIndex) &&
-      parsedNextStepIndex !== stepIndex &&
-      sData[parsedNextStepIndex]?.status !== 'completed'
+        parsedNextStepIndex !== stepIndex &&
+        sData[parsedNextStepIndex]?.status !== 'completed'
         ? parsedNextStepIndex
         : -1;
     const nextRoleId = effectiveNextStepIndex >= 0 ? STEPS[effectiveNextStepIndex]?.role : '';
@@ -2358,15 +2556,14 @@ export default function App() {
 
       {/* --- NOTIFICATION --- */}
       {notification && (
-        <div className={`fixed top-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-2 rounded-lg px-4 py-3 text-sm font-bold text-white shadow-lg animate-bounce ${
-          notification.type === 'error'
+        <div className={`fixed top-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-2 rounded-lg px-4 py-3 text-sm font-bold text-white shadow-lg animate-bounce ${notification.type === 'error'
             ? 'bg-red-500'
             : notification.type === 'warning'
               ? 'bg-amber-500'
               : notification.type === 'info'
                 ? 'bg-blue-600'
                 : 'bg-green-600'
-        } print:hidden`}>
+          } print:hidden`}>
           {notification.type === 'error'
             ? <AlertCircle size={20} />
             : notification.type === 'warning'
@@ -2473,7 +2670,7 @@ export default function App() {
                     {category === 'male' ? 'ប្រុស (Male)' : category === 'female' ? 'ស្រី (Female)' : category === 'kids_male' ? 'ក្មេងប្រុស (Kids Male)' : 'ក្មេងស្រី (Kids Female)'}
                   </h4>
                   <div className={`grid grid-cols-3 gap-2 ${category.includes('kids') ? 'sm:grid-cols-6' : 'sm:grid-cols-7'}`}>
-                    {receiveModal.sizes[category] && Object.keys(receiveModal.sizes[category]).map(size => (
+                    {receiveModal.sizes[category] && getOrderedSizeKeys(receiveModal.sizes[category], category).map(size => (
                       <div key={size} className="flex flex-col">
                         <label className="text-[10px] text-center font-bold mb-1 text-gray-600">{size}</label>
                         <input type="number" value={receiveModal.sizes[category][size]} onChange={(e) => updateReceiveModalSize(category, size, e.target.value)} className={`p-1 border rounded text-center text-sm focus:ring-2 focus:ring-blue-500 outline-none ${receiveModal.sizes[category][size] > 0 ? 'bg-white font-bold text-black border-blue-300 shadow-sm' : 'bg-gray-50 text-gray-400'}`} min="0" onFocus={(e) => e.target.select()} />
@@ -2574,118 +2771,118 @@ export default function App() {
       )}
 
       <div className="relative z-10 flex min-h-screen md:h-screen">
-      {/* --- SIDEBAR --- */}
-      <aside className={`${isGeneratingPDF ? 'hidden' : 'print:hidden'} hidden md:flex md:w-64 md:flex-col md:border-r md:border-slate-200 md:bg-white`}>
-        <div className="flex items-center gap-3 border-b border-slate-100 p-4 md:p-6">
-          <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 p-2.5 text-white shadow-lg"><Shirt size={24} /></div>
-          <div className="min-w-0 flex-1"><h1 className="truncate font-bold text-lg text-blue-900 leading-tight">ប្រព័ន្ធផលិត</h1><p className="text-xs text-gray-500">T-Shirt Manager</p></div>
-        </div>
-        <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
-          <button onClick={() => setViewMode('dashboard')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'dashboard' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Calculator size={20} /> <span>Dashboard</span></div>{dashboardStats.overdueOrders.length > 0 && <span className="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">{dashboardStats.overdueOrders.length}</span>}</button>
-          <button onClick={() => { setViewMode('list'); setListFilter('all'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'list' && listFilter === 'all' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Home size={20} /> <span>ទាំងអស់</span></div></button>
-          {!isAdmin && <button onClick={() => { setViewMode('list'); setListFilter('my_tasks'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Inbox size={20} /> <span>ការងារខ្ញុំ</span></div>{pendingTasksCount > 0 && <span className="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">{pendingTasksCount}</span>}</button>}
-          <button onClick={() => { setViewMode('list'); setListFilter('history'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><History size={20} /> <span>ប្រវត្តិ {isAdmin && "(ចប់រួចរាល់)"}</span></div></button>
-          <button onClick={() => setViewMode('report')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'report' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><FileText size={20} /> <span>Report</span></div></button>
-          <button onClick={() => setViewMode('archive')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'archive' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Archive size={20} /> <span>Archive</span></div>{archivedOrders.length > 0 && <span className="bg-slate-200 text-slate-700 text-xs font-bold px-2 py-0.5 rounded-full">{archivedOrders.length}</span>}</button>
-          {isAdmin && <button onClick={() => setViewMode('users')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'users' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Settings size={20} /> <span>User Login</span></div></button>}
-          {isAdmin && <button onClick={handleNewOrder} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${viewMode === 'form' && !orderInfo.id ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><PlusCircle size={20} /><span>បង្កើតថ្មី</span></button>}
-        </nav>
-        <div className="border-t border-gray-100 bg-gray-50 p-4">
-          <div className="mb-3 flex items-center gap-3"><div className="bg-blue-100 p-2 rounded-full text-blue-600"><User size={20} /></div><div><p className="text-sm font-bold text-gray-800">{currentRoleLabel}</p><p className="text-[10px] text-green-600 flex items-center gap-1">● Online</p></div></div>
-          <button onClick={handleLogout} className="w-full flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-white py-2 text-sm font-medium text-red-600 transition hover:bg-red-50"><LogOut size={16} /> ចាកចេញ (Logout)</button>
-        </div>
-      </aside>
+        {/* --- SIDEBAR --- */}
+        <aside className={`${isGeneratingPDF ? 'hidden' : 'print:hidden'} hidden md:flex md:w-64 md:flex-col md:border-r md:border-slate-200 md:bg-white`}>
+          <div className="flex items-center gap-3 border-b border-slate-100 p-4 md:p-6">
+            <div className="rounded-2xl bg-gradient-to-br from-blue-600 to-cyan-500 p-2.5 text-white shadow-lg"><Shirt size={24} /></div>
+            <div className="min-w-0 flex-1"><h1 className="truncate font-bold text-lg text-blue-900 leading-tight">ប្រព័ន្ធផលិត</h1><p className="text-xs text-gray-500">T-Shirt Manager</p></div>
+          </div>
+          <nav className="flex-1 p-4 space-y-2 overflow-y-auto">
+            <button onClick={() => setViewMode('dashboard')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'dashboard' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Calculator size={20} /> <span>Dashboard</span></div>{dashboardStats.overdueOrders.length > 0 && <span className="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">{dashboardStats.overdueOrders.length}</span>}</button>
+            <button onClick={() => { setViewMode('list'); setListFilter('all'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'list' && listFilter === 'all' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Home size={20} /> <span>ទាំងអស់</span></div></button>
+            {!isAdmin && <button onClick={() => { setViewMode('list'); setListFilter('my_tasks'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Inbox size={20} /> <span>ការងារខ្ញុំ</span></div>{pendingTasksCount > 0 && <span className="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full">{pendingTasksCount}</span>}</button>}
+            <button onClick={() => { setViewMode('list'); setListFilter('history'); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><History size={20} /> <span>ប្រវត្តិ {isAdmin && "(ចប់រួចរាល់)"}</span></div></button>
+            <button onClick={() => setViewMode('report')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'report' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><FileText size={20} /> <span>Report</span></div></button>
+            <button onClick={() => setViewMode('archive')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'archive' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Archive size={20} /> <span>Archive</span></div>{archivedOrders.length > 0 && <span className="bg-slate-200 text-slate-700 text-xs font-bold px-2 py-0.5 rounded-full">{archivedOrders.length}</span>}</button>
+            {isAdmin && <button onClick={() => setViewMode('users')} className={`w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors ${viewMode === 'users' ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><div className="flex items-center gap-3"><Settings size={20} /> <span>User Login</span></div></button>}
+            {isAdmin && <button onClick={handleNewOrder} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${viewMode === 'form' && !orderInfo.id ? 'bg-blue-50 text-blue-700 font-medium shadow-sm' : 'text-gray-600 hover:bg-gray-50'}`}><PlusCircle size={20} /><span>បង្កើតថ្មី</span></button>}
+          </nav>
+          <div className="border-t border-gray-100 bg-gray-50 p-4">
+            <div className="mb-3 flex items-center gap-3"><div className="bg-blue-100 p-2 rounded-full text-blue-600"><User size={20} /></div><div><p className="text-sm font-bold text-gray-800">{currentRoleLabel}</p><p className="text-[10px] text-green-600 flex items-center gap-1">● Online</p></div></div>
+            <button onClick={handleLogout} className="w-full flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-white py-2 text-sm font-medium text-red-600 transition hover:bg-red-50"><LogOut size={16} /> ចាកចេញ (Logout)</button>
+          </div>
+        </aside>
 
-      {mobileNavOpen && !isGeneratingPDF && (
-        <div className="fixed inset-x-4 top-[calc(4.8rem+env(safe-area-inset-top))] z-40 rounded-[28px] border border-white bg-white p-4 shadow-[0_24px_60px_-28px_rgba(15,23,42,0.65)] md:hidden print:hidden">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="rounded-2xl bg-blue-100 p-2.5 text-blue-600">
-                <User size={20} />
+        {mobileNavOpen && !isGeneratingPDF && (
+          <div className="fixed inset-x-4 top-[calc(4.8rem+env(safe-area-inset-top))] z-40 rounded-[28px] border border-white bg-white p-4 shadow-[0_24px_60px_-28px_rgba(15,23,42,0.65)] md:hidden print:hidden">
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="rounded-2xl bg-blue-100 p-2.5 text-blue-600">
+                  <User size={20} />
+                </div>
+                <div>
+                  <p className="text-sm font-black text-slate-900">{currentRoleLabel}</p>
+                  <p className="mt-1 text-[11px] font-medium text-slate-400">Quick account actions</p>
+                </div>
               </div>
-              <div>
-                <p className="text-sm font-black text-slate-900">{currentRoleLabel}</p>
-                <p className="mt-1 text-[11px] font-medium text-slate-400">Quick account actions</p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="rounded-2xl border border-red-200 bg-red-50 p-2 text-red-500 transition hover:bg-red-100"
+                  aria-label="Logout"
+                >
+                  <LogOut size={18} />
+                </button>
+                <button type="button" onClick={() => setMobileNavOpen(false)} className="rounded-2xl bg-slate-100 p-2 text-slate-500 transition hover:bg-slate-200">
+                  <X size={18} />
+                </button>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+
+            <div className={`mt-4 grid gap-2 ${isAdmin ? 'grid-cols-2' : 'grid-cols-3'}`}>
               <button
-                type="button"
-                onClick={handleLogout}
-                className="rounded-2xl border border-red-200 bg-red-50 p-2 text-red-500 transition hover:bg-red-100"
-                aria-label="Logout"
+                onClick={() => { setViewMode('dashboard'); setMobileNavOpen(false); }}
+                className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'dashboard' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
               >
-                <LogOut size={18} />
+                Dashboard
               </button>
-              <button type="button" onClick={() => setMobileNavOpen(false)} className="rounded-2xl bg-slate-100 p-2 text-slate-500 transition hover:bg-slate-200">
-                <X size={18} />
+              <button
+                onClick={() => { setViewMode('list'); setListFilter('all'); setMobileNavOpen(false); }}
+                className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'list' && listFilter === 'all' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
+              >
+                All Orders
               </button>
+              {!isAdmin && (
+                <button
+                  onClick={() => { setViewMode('list'); setListFilter('my_tasks'); setMobileNavOpen(false); }}
+                  className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
+                >
+                  My Tasks
+                </button>
+              )}
+              <button
+                onClick={() => { setViewMode('list'); setListFilter('history'); setMobileNavOpen(false); }}
+                className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
+              >
+                History
+              </button>
+              <button
+                onClick={() => { setViewMode('report'); setMobileNavOpen(false); }}
+                className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'report' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
+              >
+                Report
+              </button>
+              <button
+                onClick={() => { setViewMode('archive'); setMobileNavOpen(false); }}
+                className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'archive' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
+              >
+                Archive
+              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => { setViewMode('users'); setMobileNavOpen(false); }}
+                  className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'users' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
+                >
+                  User Login
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  onClick={() => { handleNewOrder(); setMobileNavOpen(false); }}
+                  className="rounded-2xl bg-slate-50 px-4 py-3 text-left text-sm font-bold text-slate-700 transition hover:bg-slate-100"
+                >
+                  New Order
+                </button>
+              )}
             </div>
-          </div>
 
-          <div className={`mt-4 grid gap-2 ${isAdmin ? 'grid-cols-2' : 'grid-cols-3'}`}>
-            <button
-              onClick={() => { setViewMode('dashboard'); setMobileNavOpen(false); }}
-              className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'dashboard' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
-            >
-              Dashboard
+            <button type="button" onClick={handleLogout} className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 py-3 text-sm font-bold text-red-600 transition hover:bg-red-100">
+              <LogOut size={16} />
+              Logout
             </button>
-            <button
-              onClick={() => { setViewMode('list'); setListFilter('all'); setMobileNavOpen(false); }}
-              className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'list' && listFilter === 'all' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
-            >
-              All Orders
-            </button>
-            {!isAdmin && (
-              <button
-                onClick={() => { setViewMode('list'); setListFilter('my_tasks'); setMobileNavOpen(false); }}
-                className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'list' && listFilter === 'my_tasks' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
-              >
-                My Tasks
-              </button>
-            )}
-            <button
-              onClick={() => { setViewMode('list'); setListFilter('history'); setMobileNavOpen(false); }}
-              className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'list' && listFilter === 'history' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
-            >
-              History
-            </button>
-            <button
-              onClick={() => { setViewMode('report'); setMobileNavOpen(false); }}
-              className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'report' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
-            >
-              Report
-            </button>
-            <button
-              onClick={() => { setViewMode('archive'); setMobileNavOpen(false); }}
-              className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'archive' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
-            >
-              Archive
-            </button>
-            {isAdmin && (
-              <button
-                onClick={() => { setViewMode('users'); setMobileNavOpen(false); }}
-                className={`rounded-2xl px-4 py-3 text-left text-sm font-bold transition ${viewMode === 'users' ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/20' : 'bg-slate-50 text-slate-700'}`}
-              >
-                User Login
-              </button>
-            )}
-            {isAdmin && (
-              <button
-                onClick={() => { handleNewOrder(); setMobileNavOpen(false); }}
-                className="rounded-2xl bg-slate-50 px-4 py-3 text-left text-sm font-bold text-slate-700 transition hover:bg-slate-100"
-              >
-                New Order
-              </button>
-            )}
           </div>
-
-          <button type="button" onClick={handleLogout} className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 py-3 text-sm font-bold text-red-600 transition hover:bg-red-100">
-            <LogOut size={16} />
-            Logout
-          </button>
-        </div>
-      )}
+        )}
 
         <div className="flex min-h-screen flex-1 flex-col md:h-screen">
           {!isGeneratingPDF && (
@@ -2701,7 +2898,7 @@ export default function App() {
                     <p className="truncate text-base font-black leading-tight text-white mt-0.5">{todayDateString}</p>
                   </div>
                 </button>
-                
+
                 <div className="shrink-0 rounded-full border border-white/10 bg-white/10 px-4 py-2 flex items-center gap-2 shadow-inner backdrop-blur-md">
                   <span className="h-2 w-2 rounded-full bg-red-400 animate-pulse"></span>
                   <p className="text-[11px] font-bold uppercase tracking-wider text-white">Review: {mobileFocusCount}</p>
@@ -2710,1225 +2907,1239 @@ export default function App() {
             </header>
           )}
 
-      {/* --- MAIN CONTENT --- */}
-      <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isGeneratingPDF ? 'bg-white p-0' : 'bg-transparent px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-4 sm:px-5 md:bg-slate-50 md:p-6 md:pb-6 print:bg-white print:p-0'}`}>
-        {viewMode === 'dashboard' && (
-          <div className="mx-auto max-w-6xl space-y-5 print:hidden">
-            <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between animate-in fade-in slide-in-from-top-4 duration-500">
-              <div className="flex items-center gap-3">
-                <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100">
-                  <Grid size={28} className="text-blue-600" />
-                </div>
-                <div>
-                  <h2 className="text-2xl font-black text-slate-800 tracking-tight">Dashboard (ផ្ទាំងសង្ខេប)</h2>
-                  <p className="text-sm font-medium text-slate-500 mt-0.5">មើលស្ថានភាព order និងការជូនដំណឹង (Alerts) ជាក់ស្តែង</p>
-                </div>
-              </div>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div className="flex flex-col items-start sm:items-end bg-white px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm">
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">កាលបរិច្ឆេទថ្ងៃនេះ</span>
-                  <span className="text-sm font-bold text-slate-700">{todayDateString}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSendRemainingWorkAlert}
-                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-emerald-500/30 transition-all hover:scale-105 active:scale-95"
-                >
-                  <Send size={18} />
-                  បញ្ជូនរបាយការណ៍ចូល Telegram
-                </button>
-              </div>
-            </div>
-
-            {/* Statistics Grid */}
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 animate-in fade-in slide-in-from-bottom-4 duration-500 delay-100 fill-mode-both">
-              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-500 to-blue-600 p-5 shadow-lg shadow-blue-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-blue-500/30">
-                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
-                  <Box size={100} />
-                </div>
-                <p className="text-xs font-black uppercase tracking-wider text-blue-100">ចូលថ្ងៃនេះ (Today)</p>
-                <div className="mt-4 flex items-end justify-between relative z-10">
-                  <p className="text-4xl font-black text-white">{dashboardStats.todayOrders.length}</p>
-                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Box size={20} className="text-white" /></div>
-                </div>
-              </div>
-              
-              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-500 to-cyan-500 p-5 shadow-lg shadow-cyan-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-cyan-500/30">
-                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
-                  <Package size={100} />
-                </div>
-                <p className="text-xs font-black uppercase tracking-wider text-cyan-50">កំពុងដំណើរការ (Active)</p>
-                <div className="mt-4 flex items-end justify-between relative z-10">
-                  <p className="text-4xl font-black text-white">{dashboardStats.activeOrders.length}</p>
-                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Package size={20} className="text-white" /></div>
-                </div>
-              </div>
-              
-              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-rose-500 to-red-600 p-5 shadow-lg shadow-red-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-red-500/30">
-                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
-                  <AlertCircle size={100} />
-                </div>
-                <p className="text-xs font-black uppercase tracking-wider text-red-100">ហួសថ្ងៃ (Overdue)</p>
-                <div className="mt-4 flex items-end justify-between relative z-10">
-                  <p className="text-4xl font-black text-white">{dashboardStats.overdueOrders.length}</p>
-                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><AlertCircle size={20} className="text-white" /></div>
-                </div>
-              </div>
-              
-              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 p-5 shadow-lg shadow-orange-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-orange-500/30">
-                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:-rotate-12 group-hover:scale-110">
-                  <Clock size={100} />
-                </div>
-                <p className="text-xs font-black uppercase tracking-wider text-orange-50">ជិតដល់ថ្ងៃ (Due Soon)</p>
-                <div className="mt-4 flex items-end justify-between relative z-10">
-                  <p className="text-4xl font-black text-white">{dashboardStats.dueSoonOrders.length}</p>
-                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Clock size={20} className="text-white" /></div>
-                </div>
-              </div>
-              
-              <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-500 p-5 shadow-lg shadow-emerald-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-emerald-500/30">
-                <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
-                  <CheckCircle size={100} />
-                </div>
-                <p className="text-xs font-black uppercase tracking-wider text-emerald-50">រួចរាល់ (Completed)</p>
-                <div className="mt-4 flex items-end justify-between relative z-10">
-                  <p className="text-4xl font-black text-white">{dashboardStats.completedOrders.length}</p>
-                  <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><CheckCircle size={20} className="text-white" /></div>
-                </div>
-              </div>
-            </div>
-
-            {(dashboardStats.overdueOrders.length > 0 || dashboardStats.dueSoonOrders.length > 0) && (
-              <div className="rounded-2xl bg-gradient-to-r from-red-500 to-orange-500 p-1 shadow-lg shadow-red-500/20 animate-in fade-in zoom-in duration-500">
-                <div className="rounded-xl bg-white/95 backdrop-blur-sm px-6 py-5 flex flex-col sm:flex-row items-center gap-5">
-                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
-                    <AlertTriangle size={28} className="animate-pulse" />
-                  </div>
-                  <div>
-                    <h4 className="text-lg font-black text-slate-800">សូមប្រុងប្រយ័ត្ន (Attention Needed)</h4>
-                    <p className="mt-1 text-sm font-medium text-slate-600">
-                      បច្ចុប្បន្នមាន <span className="font-black text-red-600">{dashboardStats.overdueOrders.length} order</span> ដែលហួសកាលកំណត់ និង <span className="font-black text-orange-600">{dashboardStats.dueSoonOrders.length} order</span> ទៀតដែលជិតដល់ថ្ងៃប្រគល់។
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="grid gap-6 lg:grid-cols-2 animate-in fade-in slide-in-from-bottom-8 duration-700 delay-200 fill-mode-both">
-              <section className="flex flex-col overflow-hidden rounded-3xl border-2 border-red-100 bg-white shadow-xl shadow-red-500/5">
-                <div className="flex items-center justify-between border-b-2 border-red-50 bg-gradient-to-r from-red-50 to-white px-6 py-5">
+          {/* --- MAIN CONTENT --- */}
+          <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isGeneratingPDF ? 'bg-white p-0' : 'bg-transparent px-4 pb-[calc(8rem+env(safe-area-inset-bottom))] pt-4 sm:px-5 md:bg-slate-50 md:p-6 md:pb-6 print:bg-white print:p-0'}`}>
+            {viewMode === 'dashboard' && (
+              <div className="mx-auto max-w-6xl space-y-5 print:hidden">
+                <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between animate-in fade-in slide-in-from-top-4 duration-500">
                   <div className="flex items-center gap-3">
-                    <div className="rounded-xl bg-red-100 p-2"><AlertCircle size={20} className="text-red-600" /></div>
-                    <h3 className="text-lg font-black text-red-700">Overdue Orders</h3>
+                    <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100">
+                      <Grid size={28} className="text-blue-600" />
+                    </div>
+                    <div>
+                      <h2 className="text-2xl font-black text-slate-800 tracking-tight">Dashboard (ផ្ទាំងសង្ខេប)</h2>
+                      <p className="text-sm font-medium text-slate-500 mt-0.5">មើលស្ថានភាព order និងការជូនដំណឹង (Alerts) ជាក់ស្តែង</p>
+                    </div>
                   </div>
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-sm font-black text-white shadow-sm">{dashboardStats.overdueOrders.length}</span>
-                </div>
-                <div className="flex-1 p-3 bg-slate-50/50">
-                  {dashboardStats.overdueOrders.length === 0 ? (
-                    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-                      <div className="rounded-full bg-slate-100 p-4 mb-3"><CheckCircle size={32} className="text-slate-300" /></div>
-                      <p className="text-sm font-bold text-slate-400">មិនមាន order ហួស deadline ទេ</p>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <div className="flex flex-col items-start sm:items-end bg-white px-4 py-2.5 rounded-2xl border border-slate-200 shadow-sm">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">កាលបរិច្ឆេទថ្ងៃនេះ</span>
+                      <span className="text-sm font-bold text-slate-700">{todayDateString}</span>
                     </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {dashboardStats.overdueOrders.slice(0, 8).map((order) => {
-                        const deadlineMeta = getDeadlineMeta(order);
-                        return (
-                          <button key={order.id} type="button" onClick={() => handleLoad(order)} className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-transparent bg-white p-4 text-left shadow-sm transition-all hover:border-red-100 hover:bg-red-50/50 hover:shadow-md">
-                            <div className="min-w-0">
-                              <p className="truncate font-mono text-sm font-black text-red-700 group-hover:text-red-600">{order.orderInfo.poNumber}</p>
-                              <p className="mt-1 truncate text-sm font-bold text-slate-800">{order.orderInfo.customer || 'គ្មានឈ្មោះ'}</p>
-                              <p className="mt-1 text-xs font-semibold text-slate-500">{getReportStatusLabel(order)}</p>
-                            </div>
-                            <div className="shrink-0 text-right">
-                              <p className="text-sm font-black text-slate-700">{order.orderInfo.deadline || '-'}</p>
-                              <span className={`mt-1.5 inline-flex rounded-lg px-2.5 py-1 text-[10px] font-black uppercase tracking-wider shadow-sm ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              <section className="flex flex-col overflow-hidden rounded-3xl border-2 border-orange-100 bg-white shadow-xl shadow-orange-500/5">
-                <div className="flex items-center justify-between border-b-2 border-orange-50 bg-gradient-to-r from-orange-50 to-white px-6 py-5">
-                  <div className="flex items-center gap-3">
-                    <div className="rounded-xl bg-orange-100 p-2"><Clock size={20} className="text-orange-600" /></div>
-                    <h3 className="text-lg font-black text-orange-700">Due Soon (ជិតដល់ថ្ងៃ)</h3>
-                  </div>
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-500 text-sm font-black text-white shadow-sm">{dashboardStats.dueSoonOrders.length}</span>
-                </div>
-                <div className="flex-1 p-3 bg-slate-50/50">
-                  {dashboardStats.dueSoonOrders.length === 0 ? (
-                    <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-                      <div className="rounded-full bg-slate-100 p-4 mb-3"><CheckCircle size={32} className="text-slate-300" /></div>
-                      <p className="text-sm font-bold text-slate-400">មិនមាន order ជិត deadline ទេ</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-2">
-                      {dashboardStats.dueSoonOrders.slice(0, 8).map((order) => {
-                        const deadlineMeta = getDeadlineMeta(order);
-                        return (
-                          <button key={order.id} type="button" onClick={() => handleLoad(order)} className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-transparent bg-white p-4 text-left shadow-sm transition-all hover:border-orange-100 hover:bg-orange-50/50 hover:shadow-md">
-                            <div className="min-w-0">
-                              <p className="truncate font-mono text-sm font-black text-orange-700 group-hover:text-orange-600">{order.orderInfo.poNumber}</p>
-                              <p className="mt-1 truncate text-sm font-bold text-slate-800">{order.orderInfo.customer || 'គ្មានឈ្មោះ'}</p>
-                              <p className="mt-1 text-xs font-semibold text-slate-500">{getReportStatusLabel(order)}</p>
-                            </div>
-                            <div className="shrink-0 text-right">
-                              <p className="text-sm font-black text-slate-700">{order.orderInfo.deadline || '-'}</p>
-                              <span className={`mt-1.5 inline-flex rounded-lg px-2.5 py-1 text-[10px] font-black uppercase tracking-wider shadow-sm ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </section>
-            </div>
-          </div>
-        )}
-
-        {/* LIST VIEW */}
-        {viewMode === 'list' && (
-          <div className="max-w-6xl mx-auto space-y-6 print:hidden">
-            <div className="hidden flex-col gap-4 md:flex md:flex-row md:items-center md:justify-between">
-              <div>
-                <h2 className="text-xl font-bold text-gray-800 md:text-2xl">{listTitle}</h2>
-                <p className="mt-1 text-sm text-gray-500">{listDescription}</p>
-              </div>
-              <div className="hidden w-full items-center gap-2 md:flex md:w-auto">
-                <div className="relative w-72">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-                <input ref={desktopSearchInputRef} type="text" placeholder="ស្វែងរក / Scan QR..." className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-10 text-sm font-medium text-slate-700 outline-none shadow-sm transition focus:border-blue-300 focus:ring-4 focus:ring-blue-100" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
-                <div className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 cursor-pointer hover:text-blue-500 transition" onClick={() => setShowScanner(true)}><ScanLine size={16} /></div>
-                </div>
-                <div className="relative">
-                  <input
-                    type="date"
-                    value={dateFilter}
-                    onChange={(e) => setDateFilter(e.target.value)}
-                    className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-bold text-slate-600 outline-none shadow-sm transition focus:border-blue-300 focus:ring-4 focus:ring-blue-100"
-                    aria-label="Filter by deadline"
-                  />
-                  {dateFilter && (
                     <button
                       type="button"
-                      onClick={() => setDateFilter('')}
-                      className="absolute -right-2 -top-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-white shadow-sm transition hover:bg-slate-900"
-                      aria-label="Clear deadline filter"
+                      onClick={handleSendRemainingWorkAlert}
+                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 px-6 py-3.5 text-sm font-black text-white shadow-lg shadow-emerald-500/30 transition-all hover:scale-105 active:scale-95"
                     >
-                      <X size={12} />
+                      <Send size={18} />
+                      បញ្ជូនរបាយការណ៍ចូល Telegram
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
-            </div>
 
-            <div className="space-y-4 md:hidden">
-              <section className="relative overflow-hidden rounded-[28px] border border-white bg-gradient-to-br from-white via-slate-50 to-blue-50 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.08)]">
-                <div className="relative flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-[24px] font-black leading-[1.1] tracking-tight text-slate-800">{listTitle}</h2>
-                    <p className="mt-1.5 max-w-[17rem] text-[13px] leading-5 text-slate-500">{listDescription}</p>
-                  </div>
-                  {isAdmin && (
-                    <button onClick={handleNewOrder} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2.5 text-[13px] font-black text-white shadow-md shadow-blue-500/30 transition hover:bg-blue-700 active:scale-95">
-                      <PlusCircle size={16} strokeWidth={2.5} />
-                      New Order
-                    </button>
-                  )}
-                </div>
-                <div className="mt-5 grid grid-cols-3 gap-3">
-                  <div className="rounded-[20px] bg-white p-3.5 shadow-sm border border-slate-100">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">All</p>
-                    <p className="mt-1 text-3xl font-black text-slate-800">{savedOrders.length}</p>
-                  </div>
-                  <div className="rounded-[20px] bg-white p-3.5 shadow-sm border border-slate-100">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Live</p>
-                    <p className="mt-1 text-3xl font-black text-blue-600">{inProductionCount}</p>
-                  </div>
-                  <div className="rounded-[20px] bg-gradient-to-br from-indigo-50 to-purple-50 p-3.5 shadow-sm border border-indigo-100">
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-indigo-500 line-clamp-1">{mobileFocusLabel}</p>
-                    <p className="mt-1 text-3xl font-black text-indigo-700">{mobileFocusCount}</p>
-                  </div>
-                </div>
-              </section>
-
-              <section className="sticky top-[76px] z-10 rounded-[26px] border border-white/80 bg-white/95 p-3.5 shadow-[0_20px_48px_-30px_rgba(15,23,42,0.4)] backdrop-blur-xl">
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-                    <input
-                      ref={mobileSearchInputRef}
-                      type="text"
-                      placeholder="ស្វែងរកលេខ PO ឬអតិថិជន"
-                      inputMode="search"
-                      enterKeyHint="search"
-                      className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3.5 pl-10 pr-4 text-[15px] font-medium text-slate-700 outline-none shadow-inner shadow-slate-100/80 transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100 placeholder:text-slate-400"
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                  </div>
-                  <button type="button" onClick={() => setShowScanner(true)} className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-600 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600" aria-label="Scan QR">
-                    <ScanLine size={18} />
-                  </button>
-                </div>
-                <div className="relative mt-2.5">
-                  <input
-                    type="date"
-                    value={dateFilter}
-                    onChange={(e) => setDateFilter(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-3 text-sm font-bold text-slate-600 outline-none shadow-inner shadow-slate-100/80 transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100"
-                    aria-label="Filter by deadline"
-                  />
-                  {dateFilter && (
-                    <button
-                      type="button"
-                      onClick={() => setDateFilter('')}
-                      className="absolute right-3 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-slate-700 text-white shadow-sm transition hover:bg-slate-900"
-                      aria-label="Clear deadline filter"
-                    >
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-                <p className="mt-2.5 px-1 text-[11px] font-medium text-slate-400">Quick search, scan, and open orders with one tap.</p>
-              </section>
-              {filteredOrders.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-10 text-center text-sm italic text-gray-400">
-                  មិនទាន់មាន Order
-                </div>
-              ) : filteredOrders.map((order) => {
-                const statusMeta = getOrderStatusMeta(order);
-                const deadlineMeta = getDeadlineMeta(order);
-                const { action } = getOrderListUiMeta(order);
-                return (
-                  <div key={order.id} className="group overflow-hidden rounded-[24px] border border-slate-200/60 bg-gradient-to-b from-white to-slate-50/50 shadow-[0_8px_30px_rgb(15,23,42,0.08)] transition-all active:scale-[0.98]">
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => handleLoad(order)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          handleLoad(order);
-                        }
-                      }}
-                      className="cursor-pointer p-4"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">PO Number</p>
-                          <p className="mt-1 truncate font-mono text-[19px] font-black text-blue-700">{order.orderInfo.poNumber}</p>
-                        </div>
-                        <span className={`shrink-0 rounded-full px-3 py-1.5 text-[10px] font-black shadow-sm ${statusMeta.className}`}>{statusMeta.label}</span>
-                      </div>
-                      <div className="mt-4 rounded-[20px] border border-slate-100 bg-white p-3 shadow-sm">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Customer</p>
-                            <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="mt-1 max-w-full truncate text-left text-sm font-black text-slate-900 underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
-                              {order.orderInfo.customer || '-'}
-                            </button>
-                          </div>
-                          <div className="rounded-2xl bg-slate-50 px-3 py-2 text-right shadow-inner">
-                            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Qty</p>
-                            <p className="mt-1 text-[15px] font-black text-slate-900">{order.orderInfo.quantity} pcs</p>
-                          </div>
-                        </div>
-                        <div className="mt-3 flex items-center justify-between gap-3 rounded-[16px] bg-slate-50 px-4 py-3 shadow-inner border border-slate-100/60">
-                          <div className="flex items-center gap-2 text-slate-400">
-                            <Clock size={14} />
-                            <p className="text-[10px] font-bold uppercase tracking-[0.18em]">Deadline</p>
-                          </div>
-                          <div className="text-right">
-                            <p className="text-[13px] font-black text-slate-900">{order.orderInfo.deadline || '-'}</p>
-                            <span className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
-                          </div>
-                        </div>
-                      </div>
+                {/* Statistics Grid */}
+                <div className="grid grid-cols-2 gap-4 lg:grid-cols-5 animate-in fade-in slide-in-from-bottom-4 duration-500 delay-100 fill-mode-both">
+                  <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-500 to-blue-600 p-5 shadow-lg shadow-blue-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-blue-500/30">
+                    <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
+                      <Box size={100} />
                     </div>
-                    <div className="border-t border-slate-100/80 bg-slate-50/50 px-4 py-3.5">
-                      <div className={`grid gap-3 ${(action || isAdmin) ? 'grid-cols-2' : 'grid-cols-1'}`}>
-                        <button type="button" onClick={() => handleLoad(order)} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 ${isAdmin ? 'order-2' : ''}`}>
-                          <Eye size={18} />
-                          Open
-                        </button>
-                        {isAdmin ? (
-                          <button type="button" onClick={(e) => handleDelete(order.id, e)} className="order-1 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-600 shadow-sm transition hover:bg-red-100">
-                            <Trash2 size={18} />
-                            លុប Order
-                          </button>
-                        ) : action ? (
-                          <button type="button" onClick={action.onPress} className={getActionButtonClassName(action.tone, 'mobile')}>
-                            <action.IconComponent size={16} />
-                            {action.label}
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                    {globalThis.__tapavShowDuplicateDelete === true && isAdmin && (
-                      <div className="border-t border-slate-100 px-3.5 py-3 pt-0">
-                        <button onClick={(e) => handleDelete(order.id, e)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100">
-                          <Trash2 size={16} />
-                          លុប Order
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="hidden overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:block">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="bg-gray-50 text-gray-500 text-xs uppercase font-semibold border-b border-gray-200">
-                    <tr><th className="p-4">PO Number</th><th className="p-4">អតិថិជន</th><th className="p-4">ចំនួន</th><th className="p-4">ថ្ងៃកំណត់</th><th className="p-4">ស្ថានភាព</th><th className="p-4 text-right">សកម្មភាព</th></tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 text-sm">
-                    {filteredOrders.length === 0 ? <tr><td colSpan="6" className="p-8 text-center text-gray-400 italic">គ្មានទិន្នន័យ</td></tr> : filteredOrders.map(order => {
-                      let displayStatus = null;
-                      let actionButton = null;
-                      const deadlineMeta = getDeadlineMeta(order);
-                      const sData = order.stepsData || {};
-                      const orderStatus = order.orderInfo.status || 'pending_operation';
-                      const startStep = order.orderInfo.startStep || 0;
-
-                      if (orderStatus === 'pending_operation') {
-                        if (isOperation) {
-                          displayStatus = <span className="text-purple-600 font-bold bg-purple-50 px-2 py-1 rounded text-xs">រង់ចាំការអនុម័ត</span>;
-                          actionButton = <button onClick={(e) => { e.stopPropagation(); openApproveModal(order) }} className="bg-purple-600 text-white px-3 py-1.5 rounded-md hover:bg-purple-700 text-xs font-bold shadow-sm flex items-center gap-1"><Send size={12} /> ផ្ញើទៅផលិត</button>;
-                        } else { displayStatus = <span className="text-gray-400 font-bold bg-gray-50 px-2 py-1 rounded text-xs flex items-center gap-1"><Lock size={12} /> រង់ចាំ Operation</span>; }
-                      } else {
-                        if (listFilter === 'my_tasks' && !isAdmin && !isOperation) {
-                          const activeStepIndex = STEPS.findIndex((step, idx) => {
-                            const isMyRole = currentRole.permissions.includes(idx);
-                            const stepStatus = sData[idx]?.status || 'pending';
-                            const ready = isStepReady(idx, sData, startStep);
-                            return isMyRole && ((stepStatus === 'pending' && ready) || stepStatus === 'in_progress');
-                          });
-                          if (activeStepIndex !== -1) {
-                            const currentStatus = sData[activeStepIndex]?.status || 'pending';
-                            if (currentStatus === 'pending') {
-                              displayStatus = <span className="text-blue-600 font-bold bg-blue-50 px-2 py-1 rounded text-xs flex items-center gap-1"><Play size={12} /> រង់ចាំអ្នកទទួល</span>;
-                              actionButton = <button onClick={(e) => { e.stopPropagation(); openReceiveModal(order, activeStepIndex) }} className="bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 text-xs font-bold shadow-sm">ទទួល (Receive)</button>;
-                            } else if (currentStatus === 'in_progress') {
-                              displayStatus = <span className="text-orange-600 font-bold bg-orange-50 px-2 py-1 rounded text-xs flex items-center gap-1"><RefreshCw size={12} className="animate-spin" /> កំពុងធ្វើ...</span>;
-                              actionButton = <button onClick={(e) => { e.stopPropagation(); openConfirmComplete(order, activeStepIndex) }} className="bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 text-xs font-bold shadow-sm">បញ្ចប់ (Finish)</button>;
-                            }
-                          }
-                        }
-                        if (!displayStatus) {
-                          let lastStepIndex = -1;
-                          Object.keys(sData).forEach(k => { if (parseInt(k) > lastStepIndex) lastStepIndex = parseInt(k); });
-                          if (lastStepIndex > -1) {
-                            displayStatus = <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${sData[lastStepIndex].status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>{STEPS[lastStepIndex]?.label}</span>;
-                          } else { displayStatus = <span className="text-blue-600 bg-blue-50 px-2 py-1 rounded text-xs">កំពុងផលិត</span>; }
-                        }
-                      }
-                      return (
-                        <tr key={order.id} className="hover:bg-blue-50 transition cursor-pointer group" onClick={() => handleLoad(order)}>
-                          <td className="p-4 font-mono font-bold text-blue-600">{order.orderInfo.poNumber}</td>
-                          <td className="p-4 font-medium text-gray-900">
-                            <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="text-left font-medium underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
-                              {order.orderInfo.customer}
-                            </button>
-                          </td>
-                          <td className="p-4"><span className="bg-gray-100 text-gray-600 px-2 py-1 rounded font-bold">{order.orderInfo.quantity}</span></td>
-                          <td className="p-4">
-                            <div className="font-medium text-gray-700">{order.orderInfo.deadline || '-'}</div>
-                            <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
-                          </td>
-                          <td className="p-4">{displayStatus}</td>
-                          <td className="p-4 text-right">
-                            {actionButton ? (
-                              <>{actionButton}</> // ធានាថាវាជា React Element ត្រឹមត្រូវ
-                            ) : (
-                              isAdmin && (<button onClick={(e) => handleDelete(order.id, e)} className="text-red-400 hover:text-red-600 p-2 rounded-full hover:bg-red-50 transition opacity-0 group-hover:opacity-100"><Trash2 size={16} /></button>)
-                            )}
-                          </td>
-                        </tr>
-                      )
-                    })
-                    }
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* FORM VIEW */}
-        {viewMode === 'report' && (
-          <div className="mx-auto max-w-6xl space-y-5 print:hidden">
-            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <div>
-                <h2 className="text-xl font-bold text-gray-800 md:text-2xl">Report</h2>
-                <p className="mt-1 text-sm text-gray-500">ទិន្នន័យភ្ញៀវ និង order ទាំងអស់</p>
-              </div>
-              <button
-                type="button"
-                onClick={handleExportReport}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
-              >
-                <FileDown size={18} />
-                Export CSV
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-slate-400">Orders</p>
-                <p className="mt-2 text-2xl font-black text-slate-900">{reportOrders.length}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-slate-400">Customers</p>
-                <p className="mt-2 text-2xl font-black text-slate-900">{new Set(reportOrders.map((order) => order?.orderInfo?.customer).filter(Boolean)).size}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-slate-400">Quantity</p>
-                <p className="mt-2 text-2xl font-black text-slate-900">{reportOrders.reduce((total, order) => total + (parseInt(order?.orderInfo?.quantity) || 0), 0)}</p>
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-bold uppercase text-slate-400">Production</p>
-                <p className="mt-2 text-2xl font-black text-slate-900">{reportOrders.filter((order) => order?.orderInfo?.status === 'production').length}</p>
-              </div>
-            </div>
-
-            <div className="space-y-3 md:hidden">
-              {reportOrders.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-10 text-center text-sm italic text-gray-400">គ្មានទិន្នន័យ</div>
-              ) : reportOrders.map((order) => (
-                <div key={order.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-sm font-black text-blue-600">{order?.orderInfo?.poNumber || '-'}</p>
-                      <button type="button" onClick={(event) => openCustomerHistory(order?.orderInfo?.customer, event)} className="mt-1 max-w-full truncate text-left text-base font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:text-blue-700">{order?.orderInfo?.customer || '-'}</button>
-                    </div>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">{order?.orderInfo?.quantity || 0}</span>
-                  </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-500">
-                    <div><span className="font-bold text-slate-700">Phone:</span> {order?.orderInfo?.phone || '-'}</div>
-                    <div><span className="font-bold text-slate-700">Deadline:</span> {order?.orderInfo?.deadline || '-'}</div>
-                    <div><span className="font-bold text-slate-700">Date:</span> {order?.orderInfo?.date || '-'}</div>
-                    <div><span className="font-bold text-slate-700">Status:</span> {getReportStatusLabel(order)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="hidden overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:block">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="border-b border-gray-200 bg-gray-50 text-xs font-semibold uppercase text-gray-500">
-                    <tr>
-                      <th className="p-4">PO Number</th>
-                      <th className="p-4">Customer</th>
-                      <th className="p-4">Phone</th>
-                      <th className="p-4">Order Date</th>
-                      <th className="p-4">Deadline</th>
-                      <th className="p-4">Qty</th>
-                      <th className="p-4">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 text-sm">
-                    {reportOrders.length === 0 ? (
-                      <tr><td colSpan="7" className="p-8 text-center italic text-gray-400">គ្មានទិន្នន័យ</td></tr>
-                    ) : reportOrders.map((order) => (
-                      <tr key={order.id} className="transition hover:bg-blue-50">
-                        <td className="p-4 font-mono font-bold text-blue-600">{order?.orderInfo?.poNumber || '-'}</td>
-                        <td className="p-4 font-medium text-gray-900">
-                          <button type="button" onClick={(event) => openCustomerHistory(order?.orderInfo?.customer, event)} className="text-left font-medium underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
-                            {order?.orderInfo?.customer || '-'}
-                          </button>
-                        </td>
-                        <td className="p-4 text-gray-500">{order?.orderInfo?.phone || '-'}</td>
-                        <td className="p-4 text-gray-500">{order?.orderInfo?.date || '-'}</td>
-                        <td className="p-4 font-medium text-gray-700">{order?.orderInfo?.deadline || '-'}</td>
-                        <td className="p-4"><span className="rounded bg-gray-100 px-2 py-1 font-bold text-gray-600">{order?.orderInfo?.quantity || 0}</span></td>
-                        <td className="p-4 text-gray-500">{getReportStatusLabel(order)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {viewMode === 'archive' && (
-          <div className="mx-auto max-w-6xl space-y-5 print:hidden">
-            <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-              <div>
-                <h2 className="text-xl font-bold text-gray-800 md:text-2xl">Completed Archive</h2>
-                <p className="mt-1 text-sm text-gray-500">Order ដែលបានបញ្ចប់ ត្រូវបានរក្សាទុកទីនេះ ដើម្បីឱ្យ list ស្អាត។</p>
-              </div>
-              <span className="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-bold text-slate-700">{archivedOrders.length} archived</span>
-            </div>
-
-            <div className="space-y-3 md:hidden">
-              {archivedOrders.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-10 text-center text-sm italic text-gray-400">មិនទាន់មាន completed orders</div>
-              ) : archivedOrders.map((order) => (
-                <div key={order.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-mono text-sm font-black text-blue-600">{order.orderInfo.poNumber || '-'}</p>
-                      <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="mt-1 max-w-full truncate text-left text-base font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:text-blue-700">{order.orderInfo.customer || '-'}</button>
-                    </div>
-                    <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-bold text-green-700">Completed</span>
-                  </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-500">
-                    <div><span className="font-bold text-slate-700">Date:</span> {order.orderInfo.date || '-'}</div>
-                    <div><span className="font-bold text-slate-700">Deadline:</span> {order.orderInfo.deadline || '-'}</div>
-                    <div><span className="font-bold text-slate-700">Qty:</span> {order.orderInfo.quantity || 0}</div>
-                    <div><span className="font-bold text-slate-700">Status:</span> {getReportStatusLabel(order)}</div>
-                  </div>
-                  <button type="button" onClick={() => handleLoad(order)} className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-100">
-                    <Eye size={16} />
-                    Open
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div className="hidden overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:block">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left">
-                  <thead className="border-b border-gray-200 bg-gray-50 text-xs font-semibold uppercase text-gray-500">
-                    <tr>
-                      <th className="p-4">PO Number</th>
-                      <th className="p-4">Customer</th>
-                      <th className="p-4">Order Date</th>
-                      <th className="p-4">Deadline</th>
-                      <th className="p-4">Qty</th>
-                      <th className="p-4">Status</th>
-                      <th className="p-4 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 text-sm">
-                    {archivedOrders.length === 0 ? (
-                      <tr><td colSpan="7" className="p-8 text-center italic text-gray-400">មិនទាន់មាន completed orders</td></tr>
-                    ) : archivedOrders.map((order) => (
-                      <tr key={order.id} className="transition hover:bg-green-50">
-                        <td className="p-4 font-mono font-bold text-blue-600">{order.orderInfo.poNumber || '-'}</td>
-                        <td className="p-4 font-medium text-gray-900">
-                          <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="text-left font-medium underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
-                            {order.orderInfo.customer || '-'}
-                          </button>
-                        </td>
-                        <td className="p-4 text-gray-500">{order.orderInfo.date || '-'}</td>
-                        <td className="p-4 text-gray-500">{order.orderInfo.deadline || '-'}</td>
-                        <td className="p-4"><span className="rounded bg-gray-100 px-2 py-1 font-bold text-gray-600">{order.orderInfo.quantity || 0}</span></td>
-                        <td className="p-4 text-gray-500">{getReportStatusLabel(order)}</td>
-                        <td className="p-4 text-right">
-                          <button type="button" onClick={() => handleLoad(order)} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-200">
-                            <Eye size={14} />
-                            Open
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {viewMode === 'users' && isAdmin && (
-          <div className="mx-auto max-w-5xl space-y-5 print:hidden">
-            <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <div>
-                <h2 className="text-xl font-bold text-gray-800 md:text-2xl">User Login</h2>
-                <p className="mt-1 text-sm text-gray-500">Admin អាចប្តូរ password និងបិទ/បើក login សម្រាប់ role នីមួយៗ។</p>
-              </div>
-              <button
-                type="button"
-                onClick={resetRoleLogins}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-700 transition hover:bg-amber-100"
-              >
-                <RefreshCw size={16} />
-                Reset Default
-              </button>
-            </div>
-
-            <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-800">
-              Admin login មិនអាចបិទបានទេ។ Passwords ត្រូវបានរក្សាទុកក្នុង browser local storage របស់ device នេះ។
-            </div>
-
-            <div className="grid gap-3">
-              {Object.values(ROLES).map((role) => {
-                const isRoleAdmin = role.id === 'admin';
-                const enabled = roleEnabled[role.id] !== false || isRoleAdmin;
-                return (
-                  <div key={role.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-black text-slate-900">{role.label}</p>
-                        <p className="mt-1 text-xs font-medium text-slate-400">{role.id}</p>
-                      </div>
-                      <div className="flex flex-col gap-2 md:w-[24rem] md:flex-row md:items-center">
-                        <input
-                          type="text"
-                          value={rolePasswords[role.id] ?? ''}
-                          onChange={(e) => updateRolePassword(role.id, e.target.value)}
-                          className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100"
-                          placeholder="Password"
-                        />
-                        <label className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold ${enabled ? 'border-green-200 bg-green-50 text-green-700' : 'border-slate-200 bg-slate-50 text-slate-400'} ${isRoleAdmin ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
-                          <input
-                            type="checkbox"
-                            checked={enabled}
-                            disabled={isRoleAdmin}
-                            onChange={(e) => updateRoleEnabled(role.id, e.target.checked)}
-                            className="h-4 w-4"
-                          />
-                          {enabled ? 'Enabled' : 'Disabled'}
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Telegram Alert Settings */}
-            <div className="rounded-3xl bg-white border border-slate-200 shadow-xl overflow-hidden mt-8 transition-all hover:shadow-2xl">
-              {/* Header */}
-              <div className="bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="text-white">
-                  <h3 className="text-2xl font-extrabold flex items-center gap-3">
-                    <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm border border-white/20">
-                      <Send size={24} className="text-white" />
-                    </div>
-                    ការកំណត់ Telegram Alert
-                  </h3>
-                  <p className="text-sm text-blue-50 mt-2 font-medium opacity-90 max-w-xl">
-                    គ្រប់គ្រងការជូនដំណឹងទៅកាន់ Telegram (Bot Token, Chat ID) និងកំណត់កាលវិភាគបញ្ជូនរបាយការណ៍សរុប។
-                  </p>
-                </div>
-                
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    className="sr-only peer"
-                    checked={telegramConfig.enabled}
-                    onChange={(e) => setTelegramConfig(prev => ({ ...prev, enabled: e.target.checked }))}
-                  />
-                  <div className="w-16 h-8 bg-black/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-7 after:w-7 after:transition-all peer-checked:bg-green-400"></div>
-                  <span className="ml-3 text-sm font-bold text-white uppercase tracking-wider">
-                    {telegramConfig.enabled ? 'បើក (On)' : 'បិទ (Off)'}
-                  </span>
-                </label>
-              </div>
-
-              {telegramConfig.enabled && (
-                <div className="p-6 md:p-8 space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
-                  
-                  {/* Connection Section */}
-                  <div className="space-y-5">
-                    <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest flex items-center gap-2 border-b-2 border-slate-100 pb-3">
-                      <Shield size={18} className="text-blue-500" /> ការតភ្ជាប់ (Connection Setup)
-                    </h4>
-                    
-                    <div className="grid gap-6 md:grid-cols-2">
-                      <div className="flex flex-col gap-2 md:col-span-2">
-                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">របៀបផ្ញើ (Delivery Mode)</label>
-                        <div className="flex bg-slate-100 p-1.5 rounded-2xl shadow-inner">
-                          <button
-                            type="button"
-                            onClick={() => setTelegramConfig(prev => ({ ...prev, useProxy: false }))}
-                            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm transition-all ${!telegramConfig.useProxy ? 'bg-white text-blue-600 shadow-md transform scale-[1.01]' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'}`}
-                          >
-                            ⚡ ផ្ញើផ្ទាល់ (Direct Send)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTelegramConfig(prev => ({ ...prev, useProxy: true }))}
-                            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm transition-all ${telegramConfig.useProxy ? 'bg-white text-blue-600 shadow-md transform scale-[1.01]' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'}`}
-                          >
-                            🌐 តាម Proxy Server
-                          </button>
-                        </div>
-                      </div>
-
-                      {!telegramConfig.useProxy ? (
-                        <div className="flex flex-col gap-2 md:col-span-2 group">
-                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Bot Token</label>
-                          <div className="relative">
-                            <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
-                              <Lock size={18} />
-                            </div>
-                            <input
-                              type="text"
-                              value={telegramConfig.botToken || ''}
-                              onChange={(e) => setTelegramConfig(prev => ({ ...prev, botToken: e.target.value }))}
-                              className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
-                              placeholder="ឧទាហរណ៍៖ 8758472072:AAFu4RY..."
-                            />
-                          </div>
-                          <p className="text-[11px] font-medium text-slate-400 pl-1">បង្កើត bot តាមរយៈ <span className="text-blue-500">@BotFather</span> នៅក្នុង Telegram ដើម្បីទទួលបាន Token នេះ។</p>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col gap-2 md:col-span-2 group">
-                          <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Proxy URL</label>
-                          <div className="relative">
-                            <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
-                              <Lock size={18} />
-                            </div>
-                            <input
-                              type="text"
-                              value={telegramConfig.proxyUrl || ''}
-                              onChange={(e) => setTelegramConfig(prev => ({ ...prev, proxyUrl: e.target.value }))}
-                              className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
-                              placeholder="ឧទាហរណ៍៖ http://localhost:8787/telegram/send"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      <div className="flex flex-col gap-2 md:col-span-2 group">
-                        <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Default Chat ID (គ្រុបគោលដៅ)</label>
-                        <div className="relative">
-                          <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
-                            <User size={18} />
-                          </div>
-                          <input
-                            type="text"
-                            value={telegramConfig.defaultChatId || ''}
-                            onChange={(e) => setTelegramConfig(prev => ({ ...prev, defaultChatId: e.target.value }))}
-                            className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
-                            placeholder="-1001234567890 ឬ 886119797"
-                          />
-                        </div>
-                        <p className="text-[11px] font-medium text-slate-400 pl-1">ស្វែងរក Chat ID តាមរយៈ <span className="text-blue-500">@userinfobot</span> ឬ <span className="text-blue-500">@GetMyChatID_Bot</span>។</p>
-                      </div>
+                    <p className="text-xs font-black uppercase tracking-wider text-blue-100">ចូលថ្ងៃនេះ (Today)</p>
+                    <div className="mt-4 flex items-end justify-between relative z-10">
+                      <p className="text-4xl font-black text-white">{dashboardStats.todayOrders.length}</p>
+                      <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Box size={20} className="text-white" /></div>
                     </div>
                   </div>
 
-                  {/* Schedule Section */}
-                  <div className="bg-slate-50 rounded-3xl p-6 md:p-8 border-2 border-slate-100 shadow-inner">
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                  <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-blue-500 to-cyan-500 p-5 shadow-lg shadow-cyan-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-cyan-500/30">
+                    <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
+                      <Package size={100} />
+                    </div>
+                    <p className="text-xs font-black uppercase tracking-wider text-cyan-50">កំពុងដំណើរការ (Active)</p>
+                    <div className="mt-4 flex items-end justify-between relative z-10">
+                      <p className="text-4xl font-black text-white">{dashboardStats.activeOrders.length}</p>
+                      <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Package size={20} className="text-white" /></div>
+                    </div>
+                  </div>
+
+                  <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-rose-500 to-red-600 p-5 shadow-lg shadow-red-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-red-500/30">
+                    <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
+                      <AlertCircle size={100} />
+                    </div>
+                    <p className="text-xs font-black uppercase tracking-wider text-red-100">ហួសថ្ងៃ (Overdue)</p>
+                    <div className="mt-4 flex items-end justify-between relative z-10">
+                      <p className="text-4xl font-black text-white">{dashboardStats.overdueOrders.length}</p>
+                      <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><AlertCircle size={20} className="text-white" /></div>
+                    </div>
+                  </div>
+
+                  <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-400 to-orange-500 p-5 shadow-lg shadow-orange-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-orange-500/30">
+                    <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:-rotate-12 group-hover:scale-110">
+                      <Clock size={100} />
+                    </div>
+                    <p className="text-xs font-black uppercase tracking-wider text-orange-50">ជិតដល់ថ្ងៃ (Due Soon)</p>
+                    <div className="mt-4 flex items-end justify-between relative z-10">
+                      <p className="text-4xl font-black text-white">{dashboardStats.dueSoonOrders.length}</p>
+                      <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><Clock size={20} className="text-white" /></div>
+                    </div>
+                  </div>
+
+                  <div className="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 to-teal-500 p-5 shadow-lg shadow-emerald-500/20 transition-all hover:scale-[1.02] hover:shadow-xl hover:shadow-emerald-500/30">
+                    <div className="absolute -right-6 -top-6 opacity-20 transition-transform group-hover:rotate-12 group-hover:scale-110">
+                      <CheckCircle size={100} />
+                    </div>
+                    <p className="text-xs font-black uppercase tracking-wider text-emerald-50">រួចរាល់ (Completed)</p>
+                    <div className="mt-4 flex items-end justify-between relative z-10">
+                      <p className="text-4xl font-black text-white">{dashboardStats.completedOrders.length}</p>
+                      <div className="rounded-xl bg-white/20 p-2 backdrop-blur-sm"><CheckCircle size={20} className="text-white" /></div>
+                    </div>
+                  </div>
+                </div>
+
+                {(dashboardStats.overdueOrders.length > 0 || dashboardStats.dueSoonOrders.length > 0) && (
+                  <div className="rounded-2xl bg-gradient-to-r from-red-500 to-orange-500 p-1 shadow-lg shadow-red-500/20 animate-in fade-in zoom-in duration-500">
+                    <div className="rounded-xl bg-white/95 backdrop-blur-sm px-6 py-5 flex flex-col sm:flex-row items-center gap-5">
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
+                        <AlertTriangle size={28} className="animate-pulse" />
+                      </div>
                       <div>
-                        <h4 className="text-base font-black text-slate-800 flex items-center gap-2">
-                          <Clock size={20} className="text-blue-600" /> កំណត់ម៉ោងផ្ញើរបាយការណ៍ (Scheduled Alert)
-                        </h4>
-                        <p className="text-sm font-medium text-slate-500 mt-2 max-w-lg leading-relaxed">
-                          ផ្ញើសារសរុបការងារនៅសល់ជារៀងរាល់ថ្ងៃនៅម៉ោងដែលបានកំណត់។ <br className="hidden md:block"/>ប្រព័ន្ធនឹងផ្ញើដោយស្វ័យប្រវត្តិ ប្រសិនបើមានផ្ទាំងកម្មវិធីបើកចោលយ៉ាងហោចណាស់មួយ។
+                        <h4 className="text-lg font-black text-slate-800">សូមប្រុងប្រយ័ត្ន (Attention Needed)</h4>
+                        <p className="mt-1 text-sm font-medium text-slate-600">
+                          បច្ចុប្បន្នមាន <span className="font-black text-red-600">{dashboardStats.overdueOrders.length} order</span> ដែលហួសកាលកំណត់ និង <span className="font-black text-orange-600">{dashboardStats.dueSoonOrders.length} order</span> ទៀតដែលជិតដល់ថ្ងៃប្រគល់។
                         </p>
                       </div>
-                      <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-2 sm:mt-0">
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid gap-6 lg:grid-cols-2 animate-in fade-in slide-in-from-bottom-8 duration-700 delay-200 fill-mode-both">
+                  <section className="flex flex-col overflow-hidden rounded-3xl border-2 border-red-100 bg-white shadow-xl shadow-red-500/5">
+                    <div className="flex items-center justify-between border-b-2 border-red-50 bg-gradient-to-r from-red-50 to-white px-6 py-5">
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-xl bg-red-100 p-2"><AlertCircle size={20} className="text-red-600" /></div>
+                        <h3 className="text-lg font-black text-red-700">Overdue Orders</h3>
+                      </div>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-sm font-black text-white shadow-sm">{dashboardStats.overdueOrders.length}</span>
+                    </div>
+                    <div className="flex-1 p-3 bg-slate-50/50">
+                      {dashboardStats.overdueOrders.length === 0 ? (
+                        <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+                          <div className="rounded-full bg-slate-100 p-4 mb-3"><CheckCircle size={32} className="text-slate-300" /></div>
+                          <p className="text-sm font-bold text-slate-400">មិនមាន order ហួស deadline ទេ</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {dashboardStats.overdueOrders.slice(0, 8).map((order) => {
+                            const deadlineMeta = getDeadlineMeta(order);
+                            return (
+                              <button key={order.id} type="button" onClick={() => handleLoad(order)} className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-transparent bg-white p-4 text-left shadow-sm transition-all hover:border-red-100 hover:bg-red-50/50 hover:shadow-md">
+                                <div className="min-w-0">
+                                  <p className="truncate font-mono text-sm font-black text-red-700 group-hover:text-red-600">{order.orderInfo.poNumber}</p>
+                                  <p className="mt-1 truncate text-sm font-bold text-slate-800">{order.orderInfo.customer || 'គ្មានឈ្មោះ'}</p>
+                                  <p className="mt-1 text-xs font-semibold text-slate-500">{getReportStatusLabel(order)}</p>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <p className="text-sm font-black text-slate-700">{order.orderInfo.deadline || '-'}</p>
+                                  <span className={`mt-1.5 inline-flex rounded-lg px-2.5 py-1 text-[10px] font-black uppercase tracking-wider shadow-sm ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="flex flex-col overflow-hidden rounded-3xl border-2 border-orange-100 bg-white shadow-xl shadow-orange-500/5">
+                    <div className="flex items-center justify-between border-b-2 border-orange-50 bg-gradient-to-r from-orange-50 to-white px-6 py-5">
+                      <div className="flex items-center gap-3">
+                        <div className="rounded-xl bg-orange-100 p-2"><Clock size={20} className="text-orange-600" /></div>
+                        <h3 className="text-lg font-black text-orange-700">Due Soon (ជិតដល់ថ្ងៃ)</h3>
+                      </div>
+                      <span className="flex h-8 w-8 items-center justify-center rounded-full bg-orange-500 text-sm font-black text-white shadow-sm">{dashboardStats.dueSoonOrders.length}</span>
+                    </div>
+                    <div className="flex-1 p-3 bg-slate-50/50">
+                      {dashboardStats.dueSoonOrders.length === 0 ? (
+                        <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+                          <div className="rounded-full bg-slate-100 p-4 mb-3"><CheckCircle size={32} className="text-slate-300" /></div>
+                          <p className="text-sm font-bold text-slate-400">មិនមាន order ជិត deadline ទេ</p>
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {dashboardStats.dueSoonOrders.slice(0, 8).map((order) => {
+                            const deadlineMeta = getDeadlineMeta(order);
+                            return (
+                              <button key={order.id} type="button" onClick={() => handleLoad(order)} className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-transparent bg-white p-4 text-left shadow-sm transition-all hover:border-orange-100 hover:bg-orange-50/50 hover:shadow-md">
+                                <div className="min-w-0">
+                                  <p className="truncate font-mono text-sm font-black text-orange-700 group-hover:text-orange-600">{order.orderInfo.poNumber}</p>
+                                  <p className="mt-1 truncate text-sm font-bold text-slate-800">{order.orderInfo.customer || 'គ្មានឈ្មោះ'}</p>
+                                  <p className="mt-1 text-xs font-semibold text-slate-500">{getReportStatusLabel(order)}</p>
+                                </div>
+                                <div className="shrink-0 text-right">
+                                  <p className="text-sm font-black text-slate-700">{order.orderInfo.deadline || '-'}</p>
+                                  <span className={`mt-1.5 inline-flex rounded-lg px-2.5 py-1 text-[10px] font-black uppercase tracking-wider shadow-sm ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                </div>
+              </div>
+            )}
+
+            {/* LIST VIEW */}
+            {viewMode === 'list' && (
+              <div className="max-w-6xl mx-auto space-y-6 print:hidden">
+                <div className="hidden flex-col gap-4 md:flex md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-800 md:text-2xl">{listTitle}</h2>
+                    <p className="mt-1 text-sm text-gray-500">{listDescription}</p>
+                  </div>
+                  <div className="hidden w-full items-center gap-2 md:flex md:w-auto">
+                    <div className="relative w-72">
+                      <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
+                      <input ref={desktopSearchInputRef} type="text" placeholder="ស្វែងរក / Scan QR..." className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-10 pr-10 text-sm font-medium text-slate-700 outline-none shadow-sm transition focus:border-blue-300 focus:ring-4 focus:ring-blue-100" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+                      <div className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 cursor-pointer hover:text-blue-500 transition" onClick={() => setShowScanner(true)}><ScanLine size={16} /></div>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="date"
+                        value={dateFilter}
+                        onChange={(e) => setDateFilter(e.target.value)}
+                        className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-bold text-slate-600 outline-none shadow-sm transition focus:border-blue-300 focus:ring-4 focus:ring-blue-100"
+                        aria-label="Filter by deadline"
+                      />
+                      {dateFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setDateFilter('')}
+                          className="absolute -right-2 -top-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-700 text-white shadow-sm transition hover:bg-slate-900"
+                          aria-label="Clear deadline filter"
+                        >
+                          <X size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-4 md:hidden">
+                  <section className="relative overflow-hidden rounded-[28px] border border-white bg-gradient-to-br from-white via-slate-50 to-blue-50 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.08)]">
+                    <div className="relative flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <h2 className="text-[24px] font-black leading-[1.1] tracking-tight text-slate-800">{listTitle}</h2>
+                        <p className="mt-1.5 max-w-[17rem] text-[13px] leading-5 text-slate-500">{listDescription}</p>
+                      </div>
+                      {isAdmin && (
+                        <button onClick={handleNewOrder} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-blue-600 px-4 py-2.5 text-[13px] font-black text-white shadow-md shadow-blue-500/30 transition hover:bg-blue-700 active:scale-95">
+                          <PlusCircle size={16} strokeWidth={2.5} />
+                          New Order
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-5 grid grid-cols-3 gap-3">
+                      <div className="rounded-[20px] bg-white p-3.5 shadow-sm border border-slate-100">
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">All</p>
+                        <p className="mt-1 text-3xl font-black text-slate-800">{savedOrders.length}</p>
+                      </div>
+                      <div className="rounded-[20px] bg-white p-3.5 shadow-sm border border-slate-100">
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Live</p>
+                        <p className="mt-1 text-3xl font-black text-blue-600">{inProductionCount}</p>
+                      </div>
+                      <div className="rounded-[20px] bg-gradient-to-br from-indigo-50 to-purple-50 p-3.5 shadow-sm border border-indigo-100">
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-indigo-500 line-clamp-1">{mobileFocusLabel}</p>
+                        <p className="mt-1 text-3xl font-black text-indigo-700">{mobileFocusCount}</p>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="sticky top-[76px] z-10 rounded-[26px] border border-white/80 bg-white/95 p-3.5 shadow-[0_20px_48px_-30px_rgba(15,23,42,0.4)] backdrop-blur-xl">
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
                         <input
-                          type="checkbox"
-                          className="sr-only peer"
-                          checked={telegramConfig.scheduleEnabled}
-                          onChange={(e) => setTelegramConfig(prev => ({ ...prev, scheduleEnabled: e.target.checked }))}
+                          ref={mobileSearchInputRef}
+                          type="text"
+                          placeholder="ស្វែងរកលេខ PO ឬអតិថិជន"
+                          inputMode="search"
+                          enterKeyHint="search"
+                          className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3.5 pl-10 pr-4 text-[15px] font-medium text-slate-700 outline-none shadow-inner shadow-slate-100/80 transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100 placeholder:text-slate-400"
+                          value={searchTerm}
+                          onChange={(e) => setSearchTerm(e.target.value)}
                         />
-                        <div className="w-14 h-7 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-600 shadow-inner"></div>
-                      </label>
+                      </div>
+                      <button type="button" onClick={() => setShowScanner(true)} className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-slate-600 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-600" aria-label="Scan QR">
+                        <ScanLine size={18} />
+                      </button>
                     </div>
-
-                    {telegramConfig.scheduleEnabled && (
-                      <div className="mt-6 pt-6 border-t-2 border-slate-200/60 flex items-center gap-5 animate-in slide-in-from-top-2 duration-300">
-                        <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
-                          <label className="text-sm font-black text-slate-700 uppercase tracking-wider pl-2">ម៉ោង (Time):</label>
-                          <input
-                            type="time"
-                            value={telegramConfig.scheduleTime || '17:00'}
-                            onChange={(e) => setTelegramConfig(prev => ({ ...prev, scheduleTime: e.target.value }))}
-                            className="rounded-xl border-2 border-slate-200 bg-slate-50 px-4 py-2.5 text-base font-black text-blue-700 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 focus:bg-white"
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Actions */}
-                  <div className="flex flex-col-reverse sm:flex-row gap-4 justify-end pt-6 border-t-2 border-slate-100">
-                    <button
-                      type="button"
-                      disabled={testingTelegramConnection}
-                      onClick={handleTestTelegramConnection}
-                      className="inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-6 py-3.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 disabled:opacity-50 active:scale-95"
-                    >
-                      {testingTelegramConnection ? (
-                        <>
-                          <RefreshCw size={18} className="animate-spin text-slate-400" />កំពុងសាកល្បង...
-                        </>
-                      ) : (
-                        <>
-                          <Send size={18} className="text-slate-400" />តេស្តសាកល្បង (Test)
-                        </>
+                    <div className="relative mt-2.5">
+                      <input
+                        type="date"
+                        value={dateFilter}
+                        onChange={(e) => setDateFilter(e.target.value)}
+                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-3 px-3 text-sm font-bold text-slate-600 outline-none shadow-inner shadow-slate-100/80 transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100"
+                        aria-label="Filter by deadline"
+                      />
+                      {dateFilter && (
+                        <button
+                          type="button"
+                          onClick={() => setDateFilter('')}
+                          className="absolute right-3 top-1/2 inline-flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-slate-700 text-white shadow-sm transition hover:bg-slate-900"
+                          aria-label="Clear deadline filter"
+                        >
+                          <X size={14} />
+                        </button>
                       )}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={savingTelegramSettings}
-                      onClick={handleSaveTelegramSettings}
-                      className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-cyan-600 px-8 py-3.5 text-sm font-black text-white transition-all hover:from-blue-700 hover:to-cyan-700 active:scale-95 disabled:opacity-50 shadow-xl shadow-blue-500/30"
-                    >
-                      {savingTelegramSettings ? (
-                        <>
-                          <RefreshCw size={18} className="animate-spin" />កំពុងរក្សាទុក...
-                        </>
-                      ) : (
-                        <>
-                          <Save size={18} />រក្សាទុក (Save)
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {viewMode === 'form' && (
-          <div className="max-w-7xl mx-auto animate-in fade-in duration-300">
-            {!isGeneratingPDF && (
-              <section className="mb-4 overflow-hidden rounded-[28px] bg-gradient-to-br from-slate-950 via-blue-950 to-cyan-700 p-5 text-white shadow-[0_25px_60px_-30px_rgba(15,23,42,0.9)] md:hidden print:hidden">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-100/70">Current Order</p>
-                    <h2 className="mt-3 truncate text-2xl font-black leading-tight">{orderInfo.poNumber || 'New Order'}</h2>
-                    <p className="mt-2 text-sm text-blue-100/80">{orderInfo.customer || 'Add customer details and production notes.'}</p>
-                  </div>
-                  <span className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold ${orderInfo.status === 'production' ? 'bg-emerald-400/15 text-emerald-100 ring-1 ring-emerald-200/20' : 'bg-white/15 text-white ring-1 ring-white/20'}`}>
-                    {orderInfo.status === 'production' ? 'Live' : 'Draft'}
-                  </span>
-                </div>
-                <div className="mt-5 grid grid-cols-3 gap-2">
-                  <div className="rounded-2xl bg-white/12 px-3 py-3 backdrop-blur">
-                    <p className="text-[10px] uppercase tracking-[0.2em] text-cyan-100/70">Qty</p>
-                    <p className="mt-2 text-2xl font-black">{orderInfo.quantity || 0}</p>
-                  </div>
-                  <div className="rounded-2xl bg-white/12 px-3 py-3 backdrop-blur">
-                    <p className="text-[10px] uppercase tracking-[0.2em] text-cyan-100/70">Deadline</p>
-                    <p className="mt-2 truncate text-sm font-bold">{orderInfo.deadline || '-'}</p>
-                  </div>
-                  <div className="rounded-2xl bg-white/12 px-3 py-3 backdrop-blur">
-                    <p className="text-[10px] uppercase tracking-[0.2em] text-cyan-100/70">Role</p>
-                    <p className="mt-2 truncate text-sm font-bold">{currentRoleLabel}</p>
-                  </div>
-                </div>
-              </section>
-            )}
-            {/* Action Bar */}
-            <div className={`mb-6 flex flex-col gap-3 rounded-[24px] border border-white/70 bg-white/90 p-3 shadow-[0_18px_50px_-28px_rgba(15,23,42,0.45)] backdrop-blur ${isGeneratingPDF ? 'hidden' : 'print:hidden'} sm:flex-row sm:items-start sm:justify-between sm:p-4`}>
-              <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                <button onClick={() => setViewMode('list')} className="rounded-2xl bg-slate-100 p-2.5 text-slate-700 transition hover:bg-slate-200"><ArrowLeft size={20} /></button>
-                <h2 className="text-lg font-bold text-gray-800 sm:text-2xl">{orderInfo.poNumber ? `Order: ${orderInfo.poNumber}` : 'ការកុម្ម៉ង់ថ្មី'}</h2>
-                {orderInfo.status === 'pending_operation' && <span className="bg-purple-100 text-purple-700 px-2 py-1 rounded text-xs sm:text-sm font-bold flex items-center gap-1"><Lock size={12} /> Pending Operation</span>}
-                {orderInfo.status === 'production' && <span className="bg-green-100 text-green-700 px-2 py-1 rounded text-xs sm:text-sm font-bold flex items-center gap-1"><RefreshCw size={12} /> In Production</span>}
-              </div>
-              <div className="hidden w-full flex-col gap-2 sm:flex sm:w-auto sm:flex-row">
-                {isOperation && orderInfo.status === 'pending_operation' && (<button onClick={() => openApproveModal({ orderInfo, stepsData })} className="flex w-full items-center justify-center gap-2 rounded-lg bg-purple-600 px-4 py-2 text-white shadow-sm transition hover:bg-purple-700 sm:w-auto"><Send size={18} /> Approve & Send</button>)}
-                {isAdmin && <button onClick={handleSave} disabled={saving} className="flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-white shadow-sm transition hover:bg-green-700 sm:w-auto"><Save size={18} /> Save</button>}
-                <button onClick={handleDownloadPDF} className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white shadow-sm transition hover:bg-blue-700 sm:w-auto"><FileDown size={18} /> PDF</button>
-              </div>
-            </div>
-
-            {/* Loading Overlay */}
-            {isGeneratingPDF && (
-              <div className="fixed inset-0 bg-white/95 z-50 flex flex-col items-center justify-center"><FileDown size={48} className="text-blue-600 animate-bounce mb-4" /><p className="text-xl font-bold text-gray-700">កំពុងបង្កើត PDF...</p></div>
-            )}
-
-            {/* PRINTABLE CONTENT */}
-            <div ref={contentRef} id="printable-area" className={`${isGeneratingPDF ? 'p-8 bg-white' : ''}`}>
-              <div className={`${isGeneratingPDF ? 'flex' : 'hidden print:flex'} justify-between items-start mb-8 border-b-2 border-gray-700 pb-5`}>
-                <div>
-                  <h1 className="text-[34px] leading-tight font-extrabold text-gray-800 mb-4 tracking-tight">PRODUCTION TICKET</h1>
-                  <div className="grid grid-cols-2 gap-x-12 gap-y-2 text-[15px]">
-                    <div><span className="text-gray-500 font-semibold">លេខទូរស័ព្ទ:</span> <span className="ml-2 font-semibold">{orderInfo.phone || '-'}</span></div>
-                    <div className="col-span-2 mt-2"><span className="text-red-500 font-bold">ថ្ងៃកំណត់:</span> <span className="ml-2 font-bold text-red-600 border border-red-200 bg-red-50 px-2 rounded">{orderInfo.deadline || '-'}</span></div>
-                  </div>
-                </div>
-                <div className="flex flex-col items-center justify-center bg-white p-2 border border-gray-300 rounded-lg">
-                  <img src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(orderInfo.poNumber)}`} alt="PO QR Code" className="w-24 h-24 mb-1" crossOrigin="anonymous" />
-                  <span className="text-[10px] font-mono text-gray-400">{orderInfo.poNumber}</span>
-                </div>
-              </div>
-
-              <div className={`grid grid-cols-1 lg:grid-cols-3 gap-6 ${isGeneratingPDF ? 'grid-cols-3 gap-6' : 'print:grid-cols-3 print:gap-6'}`}>
-                <div className={`lg:col-span-1 space-y-6 ${isGeneratingPDF ? 'col-span-1' : 'print:col-span-1'}`}>
-                  {!isGeneratingPDF && (
-                    <section className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm print:hidden sm:p-5">
-                      <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><User size={18} /> ព័ត៌មានអតិថិជន</h2>
-                      <div className="space-y-3">
-                        <input disabled={!isAdmin} type="text" value={orderInfo.customer} onChange={(e) => setOrderInfo({ ...orderInfo, customer: e.target.value })} className={`w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100 text-gray-500 border-gray-200' : 'border-gray-300'}`} placeholder="ឈ្មោះ..." />
-                        {orderInfo.customer && (
-                          <button type="button" onClick={(event) => openCustomerHistory(orderInfo.customer, event)} className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-700 transition hover:bg-blue-100">
-                            <History size={16} />
-                            Customer History
-                          </button>
-                        )}
-                        <input disabled={!isAdmin} type="text" value={orderInfo.phone} onChange={(e) => setOrderInfo({ ...orderInfo, phone: e.target.value })} className={`w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100 text-gray-500 border-gray-200' : 'border-gray-300'}`} placeholder="លេខទូរស័ព្ទ..." />
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <input disabled={!isAdmin} type="date" value={orderInfo.date} onChange={(e) => setOrderInfo({ ...orderInfo, date: e.target.value })} className={`w-full p-2.5 border rounded-lg outline-none ${!isAdmin ? 'bg-gray-100 text-gray-500 border-gray-200' : 'border-gray-300'}`} />
-                          <input disabled={!isAdmin} type="date" value={orderInfo.deadline} onChange={(e) => setOrderInfo({ ...orderInfo, deadline: e.target.value })} className={`w-full p-2.5 border rounded-lg outline-none font-medium ${!isAdmin ? 'bg-gray-100 text-gray-500 border-gray-200' : 'border-red-200 bg-red-50 text-red-600'}`} />
-                        </div>
-                      </div>
-                    </section>
-                  )}
-                  <section className={`bg-white p-4 rounded-xl border border-gray-200 shadow-sm sm:p-5 ${isGeneratingPDF ? 'break-inside-avoid p-0 border-0 shadow-none' : 'print:break-inside-avoid print:p-0 print:border-0 print:shadow-none'}`}>
-                    <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><Shirt size={18} /> លក្ខណៈបច្ចេកទេស</h2>
-                    <div className="space-y-4 text-sm">
-                      <div className="pt-2">
-                        <span className="block text-xs text-gray-400 mb-1">ការពិពណ៌នាបន្ថែម៖</span>
-                        {isGeneratingPDF ? (
-                          <div className="p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap font-medium">{specs.description}</div>
-                        ) : (
-                          <textarea disabled={!isAdmin} className={`w-full p-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100' : ''}`} rows="5" placeholder="សរសេរលម្អិតពីអាវ (ម៉ូត, ពណ៌, របៀបដេរ...)" value={specs.description} onChange={(e) => setSpecs({ ...specs, description: e.target.value })} />
-                        )}
-                        <div className="hidden print:block p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap font-medium">{specs.description}</div>
-                      </div>
-                      <div>
-                        <span className="block text-xs text-gray-400 mb-1">កំណត់ចំណាំបន្ថែម</span>
-                        {isGeneratingPDF ? (
-                          <div className="p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap font-medium">{specs.technicalNotes}</div>
-                        ) : (
-                          <textarea disabled={!isAdmin} className={`w-full p-2 border rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100' : ''}`} rows="4" placeholder="សរសេរព័ត៌មានបន្ថែមសម្រាប់ផ្នែកផលិត..." value={specs.technicalNotes} onChange={(e) => setSpecs({ ...specs, technicalNotes: e.target.value })} />
-                        )}
-                        <div className="hidden print:block p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap font-medium">{specs.technicalNotes}</div>
-                      </div>
                     </div>
+                    <p className="mt-2.5 px-1 text-[11px] font-medium text-slate-400">Quick search, scan, and open orders with one tap.</p>
                   </section>
-                  <section className={`bg-white p-4 rounded-xl border border-gray-200 shadow-sm sm:p-5 ${isGeneratingPDF ? 'p-0 border-0 shadow-none mt-4' : 'print:p-0 print:border-0 print:shadow-none print:mt-4'}`}>
-                    <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><LayoutList size={18} /> ចំនួន & ទំហំ</h2>
-                    {['male', 'female', 'kids_male', 'kids_female'].map(category => (
-                      <div key={category} className="mb-3">
-                        <h4 className="text-xs font-bold text-gray-500 uppercase mb-2">{category.replace('_', ' ')}</h4>
-                        <div className={`grid grid-cols-3 gap-2 ${category.includes('kids') ? 'sm:grid-cols-6' : 'sm:grid-cols-7'}`}>
-                          {Object.keys(orderInfo.sizes[category]).map(size => (
-                            <div key={size} className="flex flex-col">
-                              <label className="text-[10px] text-center font-bold mb-1 text-gray-400">{size}</label>
-                              <input disabled={!isAdmin} type="number" value={orderInfo.sizes[category][size]} onChange={(e) => setOrderInfo(prev => ({ ...prev, sizes: { ...prev.sizes, [category]: { ...prev.sizes[category], [size]: parseInt(e.target.value) || 0 } } }))} className={`p-1 border rounded text-center text-sm outline-none ${isGeneratingPDF ? 'border-0 font-bold' : ''} ${orderInfo.sizes[category][size] > 0 ? 'bg-blue-50 font-bold text-blue-700 border-blue-200' : 'bg-gray-50 text-gray-400'} ${!isAdmin ? 'bg-gray-50' : ''}`} min="0" />
+                  {filteredOrders.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-10 text-center text-sm italic text-gray-400">
+                      មិនទាន់មាន Order
+                    </div>
+                  ) : filteredOrders.map((order) => {
+                    const statusMeta = getOrderStatusMeta(order);
+                    const deadlineMeta = getDeadlineMeta(order);
+                    const { action } = getOrderListUiMeta(order);
+                    return (
+                      <div key={order.id} className="group overflow-hidden rounded-[24px] border border-slate-200/60 bg-gradient-to-b from-white to-slate-50/50 shadow-[0_8px_30px_rgb(15,23,42,0.08)] transition-all active:scale-[0.98]">
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => handleLoad(order)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              handleLoad(order);
+                            }
+                          }}
+                          className="cursor-pointer p-4"
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">PO Number</p>
+                              <p className="mt-1 truncate font-mono text-[19px] font-black text-blue-700">{order.orderInfo.poNumber}</p>
                             </div>
-                          ))}
+                            <span className={`shrink-0 rounded-full px-3 py-1.5 text-[10px] font-black shadow-sm ${statusMeta.className}`}>{statusMeta.label}</span>
+                          </div>
+                          <div className="mt-4 rounded-[20px] border border-slate-100 bg-white p-3 shadow-sm">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Customer</p>
+                                <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="mt-1 max-w-full truncate text-left text-sm font-black text-slate-900 underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
+                                  {order.orderInfo.customer || '-'}
+                                </button>
+                              </div>
+                              <div className="rounded-2xl bg-slate-50 px-3 py-2 text-right shadow-inner">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Qty</p>
+                                <p className="mt-1 text-[15px] font-black text-slate-900">{order.orderInfo.quantity} pcs</p>
+                              </div>
+                            </div>
+                            <div className="mt-3 flex items-center justify-between gap-3 rounded-[16px] bg-slate-50 px-4 py-3 shadow-inner border border-slate-100/60">
+                              <div className="flex items-center gap-2 text-slate-400">
+                                <Clock size={14} />
+                                <p className="text-[10px] font-bold uppercase tracking-[0.18em]">Deadline</p>
+                              </div>
+                              <div className="text-right">
+                                <p className="text-[13px] font-black text-slate-900">{order.orderInfo.deadline || '-'}</p>
+                                <span className={`mt-1 inline-flex rounded-md border px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
+                              </div>
+                            </div>
+                          </div>
                         </div>
+                        <div className="border-t border-slate-100/80 bg-slate-50/50 px-4 py-3.5">
+                          <div className={`grid gap-3 ${(action || isAdmin) ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                            <button type="button" onClick={() => handleLoad(order)} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:border-slate-300 hover:bg-slate-50 ${isAdmin ? 'order-2' : ''}`}>
+                              <Eye size={18} />
+                              Open
+                            </button>
+                            {isAdmin ? (
+                              <button type="button" onClick={(e) => handleDelete(order.id, e)} className="order-1 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-bold text-red-600 shadow-sm transition hover:bg-red-100">
+                                <Trash2 size={18} />
+                                លុប Order
+                              </button>
+                            ) : action ? (
+                              <button type="button" onClick={action.onPress} className={getActionButtonClassName(action.tone, 'mobile')}>
+                                <action.IconComponent size={16} />
+                                {action.label}
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                        {globalThis.__tapavShowDuplicateDelete === true && isAdmin && (
+                          <div className="border-t border-slate-100 px-3.5 py-3 pt-0">
+                            <button onClick={(e) => handleDelete(order.id, e)} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-100">
+                              <Trash2 size={16} />
+                              លុប Order
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    ))}
-                                        {/* Custom Items Section */}
-                    <div className="mb-3">
-                      <h4 className="text-xs font-bold text-gray-500 uppercase mb-2">ផ្សេងៗ (Other)</h4>
-                      {(orderInfo.customItems || [{ name: '', quantity: 0 }]).map((item, index) => (
-                        <div key={index} className="flex gap-2 mb-2 items-center">
-                          <input 
-                            disabled={!isAdmin} 
-                            type="text" 
-                            placeholder="ឈ្មោះអាវផ្សេងៗ..." 
-                            value={item.name} 
-                            onChange={(e) => {
-                              const newCustomItems = [...(orderInfo.customItems || [{ name: '', quantity: 0 }])];
-                              newCustomItems[index].name = e.target.value;
-                              setOrderInfo(prev => ({ ...prev, customItems: newCustomItems }));
-                            }} 
-                            className={`flex-1 p-2 border rounded text-sm outline-none ${isGeneratingPDF ? 'border-0 font-bold bg-transparent' : ''} ${!isAdmin ? 'bg-gray-50' : ''}`} 
-                          />
-                          <input 
-                            disabled={!isAdmin} 
-                            type="number" 
-                            placeholder="ចំនួន" 
-                            value={item.quantity || ''} 
-                            onChange={(e) => {
-                              const newCustomItems = [...(orderInfo.customItems || [{ name: '', quantity: 0 }])];
-                              newCustomItems[index].quantity = parseInt(e.target.value) || 0;
-                              setOrderInfo(prev => ({ ...prev, customItems: newCustomItems }));
-                            }} 
-                            className={`w-24 p-2 border rounded text-center text-sm outline-none ${isGeneratingPDF ? 'border-0 font-bold' : ''} ${item.quantity > 0 ? 'bg-blue-50 font-bold text-blue-700 border-blue-200' : 'bg-gray-50 text-gray-400'} ${!isAdmin ? 'bg-gray-50' : ''}`} 
-                            min="0" 
-                          />
-                          {isAdmin && !isGeneratingPDF && index === (orderInfo.customItems?.length || 1) - 1 && (
-                            <button 
-                              onClick={() => setOrderInfo(prev => ({ ...prev, customItems: [...(prev.customItems || [{ name: '', quantity: 0 }]), { name: '', quantity: 0 }] }))}
-                              className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                            >
-                              <PlusCircle size={18} />
-                            </button>
-                          )}
-                          {isAdmin && !isGeneratingPDF && (orderInfo.customItems?.length || 1) > 1 && (
-                            <button 
-                              onClick={() => {
-                                const newCustomItems = [...orderInfo.customItems];
-                                newCustomItems.splice(index, 1);
-                                setOrderInfo(prev => ({ ...prev, customItems: newCustomItems }));
-                              }}
-                              className="p-1 text-red-600 hover:bg-red-50 rounded"
-                            >
-                              <X size={18} />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                    <div className={`flex justify-between items-center p-3 rounded-lg bg-gray-50 mt-4 ${isGeneratingPDF ? 'bg-white border-t-2 border-black rounded-none p-2' : 'print:bg-white print:border-t-2 print:border-black print:p-2'}`}><span className="font-bold text-gray-700">សរុប៖</span><span className="text-xl font-bold text-blue-700 print:text-black">{orderInfo.quantity} pcs</span></div>
-                  </section>
+                    );
+                  })}
                 </div>
 
-                {/* RIGHT COLUMN */}
-                <div className={`lg:col-span-2 space-y-6 ${isGeneratingPDF ? 'col-span-2' : 'print:col-span-2'}`}>
-                  <section className={`bg-white p-4 rounded-xl border border-gray-200 shadow-sm sm:p-6 ${isGeneratingPDF ? 'shadow-none border-0 p-0' : 'print:shadow-none print:border-0 print:p-0'}`}>
-                    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <h2 className="font-semibold text-gray-700 flex items-center gap-2"><ImageIcon size={18} /> គំរូអាវ</h2>
-                      <div className="flex items-center justify-between gap-2 print:hidden sm:justify-start">
-                        <span className="text-sm font-medium text-gray-600">ចំនួនរូបភាព:</span>
-                        <select className="border rounded p-1 text-sm outline-none" value={imageCount} onChange={(e) => handleImageCountChange(e.target.value)} disabled={!isAdmin}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}</select>
+                <div className="hidden overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:block">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead className="bg-gray-50 text-gray-500 text-xs uppercase font-semibold border-b border-gray-200">
+                        <tr><th className="p-4">PO Number</th><th className="p-4">អតិថិជន</th><th className="p-4">ចំនួន</th><th className="p-4">ថ្ងៃកំណត់</th><th className="p-4">ស្ថានភាព</th><th className="p-4 text-right">សកម្មភាព</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 text-sm">
+                        {filteredOrders.length === 0 ? <tr><td colSpan="6" className="p-8 text-center text-gray-400 italic">គ្មានទិន្នន័យ</td></tr> : filteredOrders.map(order => {
+                          let displayStatus = null;
+                          let actionButton = null;
+                          const deadlineMeta = getDeadlineMeta(order);
+                          const sData = order.stepsData || {};
+                          const orderStatus = order.orderInfo.status || 'pending_operation';
+                          const startStep = order.orderInfo.startStep || 0;
+
+                          if (orderStatus === 'pending_operation') {
+                            if (isOperation) {
+                              displayStatus = <span className="text-purple-600 font-bold bg-purple-50 px-2 py-1 rounded text-xs">រង់ចាំការអនុម័ត</span>;
+                              actionButton = <button onClick={(e) => { e.stopPropagation(); openApproveModal(order) }} className="bg-purple-600 text-white px-3 py-1.5 rounded-md hover:bg-purple-700 text-xs font-bold shadow-sm flex items-center gap-1"><Send size={12} /> ផ្ញើទៅផលិត</button>;
+                            } else { displayStatus = <span className="text-gray-400 font-bold bg-gray-50 px-2 py-1 rounded text-xs flex items-center gap-1"><Lock size={12} /> រង់ចាំ Operation</span>; }
+                          } else {
+                            if (listFilter === 'my_tasks' && !isAdmin && !isOperation) {
+                              const activeStepIndex = STEPS.findIndex((step, idx) => {
+                                const isMyRole = currentRole.permissions.includes(idx);
+                                const stepStatus = sData[idx]?.status || 'pending';
+                                const ready = isStepReady(idx, sData, startStep);
+                                return isMyRole && ((stepStatus === 'pending' && ready) || stepStatus === 'in_progress');
+                              });
+                              if (activeStepIndex !== -1) {
+                                const currentStatus = sData[activeStepIndex]?.status || 'pending';
+                                if (currentStatus === 'pending') {
+                                  displayStatus = <span className="text-blue-600 font-bold bg-blue-50 px-2 py-1 rounded text-xs flex items-center gap-1"><Play size={12} /> រង់ចាំអ្នកទទួល</span>;
+                                  actionButton = <button onClick={(e) => { e.stopPropagation(); openReceiveModal(order, activeStepIndex) }} className="bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 text-xs font-bold shadow-sm">ទទួល (Receive)</button>;
+                                } else if (currentStatus === 'in_progress') {
+                                  displayStatus = <span className="text-orange-600 font-bold bg-orange-50 px-2 py-1 rounded text-xs flex items-center gap-1"><RefreshCw size={12} className="animate-spin" /> កំពុងធ្វើ...</span>;
+                                  actionButton = <button onClick={(e) => { e.stopPropagation(); openConfirmComplete(order, activeStepIndex) }} className="bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 text-xs font-bold shadow-sm">បញ្ចប់ (Finish)</button>;
+                                }
+                              }
+                            }
+                            if (!displayStatus) {
+                              let lastStepIndex = -1;
+                              Object.keys(sData).forEach(k => { if (parseInt(k) > lastStepIndex) lastStepIndex = parseInt(k); });
+                              if (lastStepIndex > -1) {
+                                displayStatus = <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${sData[lastStepIndex].status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>{STEPS[lastStepIndex]?.label}</span>;
+                              } else { displayStatus = <span className="text-blue-600 bg-blue-50 px-2 py-1 rounded text-xs">កំពុងផលិត</span>; }
+                            }
+                          }
+                          return (
+                            <tr key={order.id} className="hover:bg-blue-50 transition cursor-pointer group" onClick={() => handleLoad(order)}>
+                              <td className="p-4 font-mono font-bold text-blue-600">{order.orderInfo.poNumber}</td>
+                              <td className="p-4 font-medium text-gray-900">
+                                <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="text-left font-medium underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
+                                  {order.orderInfo.customer}
+                                </button>
+                              </td>
+                              <td className="p-4"><span className="bg-gray-100 text-gray-600 px-2 py-1 rounded font-bold">{order.orderInfo.quantity}</span></td>
+                              <td className="p-4">
+                                <div className="font-medium text-gray-700">{order.orderInfo.deadline || '-'}</div>
+                                <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${deadlineMeta.className}`}>{deadlineMeta.label}</span>
+                              </td>
+                              <td className="p-4">{displayStatus}</td>
+                              <td className="p-4 text-right">
+                                {actionButton ? (
+                                  <>{actionButton}</> // ធានាថាវាជា React Element ត្រឹមត្រូវ
+                                ) : (
+                                  isAdmin && (<button onClick={(e) => handleDelete(order.id, e)} className="text-red-400 hover:text-red-600 p-2 rounded-full hover:bg-red-50 transition opacity-0 group-hover:opacity-100"><Trash2 size={16} /></button>)
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* FORM VIEW */}
+            {viewMode === 'report' && (
+              <div className="mx-auto max-w-6xl space-y-5 print:hidden">
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-800 md:text-2xl">Report</h2>
+                    <p className="mt-1 text-sm text-gray-500">ទិន្នន័យភ្ញៀវ និង order ទាំងអស់</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExportReport}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-blue-700"
+                  >
+                    <FileDown size={18} />
+                    Export CSV
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <p className="text-xs font-bold uppercase text-slate-400">Orders</p>
+                    <p className="mt-2 text-2xl font-black text-slate-900">{reportOrders.length}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <p className="text-xs font-bold uppercase text-slate-400">Customers</p>
+                    <p className="mt-2 text-2xl font-black text-slate-900">{new Set(reportOrders.map((order) => order?.orderInfo?.customer).filter(Boolean)).size}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <p className="text-xs font-bold uppercase text-slate-400">Quantity</p>
+                    <p className="mt-2 text-2xl font-black text-slate-900">{reportOrders.reduce((total, order) => total + (parseInt(order?.orderInfo?.quantity) || 0), 0)}</p>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <p className="text-xs font-bold uppercase text-slate-400">Production</p>
+                    <p className="mt-2 text-2xl font-black text-slate-900">{reportOrders.filter((order) => order?.orderInfo?.status === 'production').length}</p>
+                  </div>
+                </div>
+
+                <div className="space-y-3 md:hidden">
+                  {reportOrders.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-10 text-center text-sm italic text-gray-400">គ្មានទិន្នន័យ</div>
+                  ) : reportOrders.map((order) => (
+                    <div key={order.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-mono text-sm font-black text-blue-600">{order?.orderInfo?.poNumber || '-'}</p>
+                          <button type="button" onClick={(event) => openCustomerHistory(order?.orderInfo?.customer, event)} className="mt-1 max-w-full truncate text-left text-base font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:text-blue-700">{order?.orderInfo?.customer || '-'}</button>
+                        </div>
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">{order?.orderInfo?.quantity || 0}</span>
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-500">
+                        <div><span className="font-bold text-slate-700">Phone:</span> {order?.orderInfo?.phone || '-'}</div>
+                        <div><span className="font-bold text-slate-700">Deadline:</span> {order?.orderInfo?.deadline || '-'}</div>
+                        <div><span className="font-bold text-slate-700">Date:</span> {order?.orderInfo?.date || '-'}</div>
+                        <div><span className="font-bold text-slate-700">Status:</span> {getReportStatusLabel(order)}</div>
                       </div>
                     </div>
-                    <div className={`grid gap-4 ${imageCount > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} ${isGeneratingPDF ? '' : 'print:grid'}`}>
-                      {uploadedImages.map((img, idx) => (
-                        <div key={idx} className={`relative flex h-56 flex-col items-center justify-center overflow-hidden rounded-xl border border-gray-100 bg-gray-50 sm:h-64 ${isGeneratingPDF ? 'border-0 bg-transparent' : 'print:border-0 print:bg-transparent'}`}>
-                          {img ? (
+                  ))}
+                </div>
+
+                <div className="hidden overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:block">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead className="border-b border-gray-200 bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                        <tr>
+                          <th className="p-4">PO Number</th>
+                          <th className="p-4">Customer</th>
+                          <th className="p-4">Phone</th>
+                          <th className="p-4">Order Date</th>
+                          <th className="p-4">Deadline</th>
+                          <th className="p-4">Qty</th>
+                          <th className="p-4">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 text-sm">
+                        {reportOrders.length === 0 ? (
+                          <tr><td colSpan="7" className="p-8 text-center italic text-gray-400">គ្មានទិន្នន័យ</td></tr>
+                        ) : reportOrders.map((order) => (
+                          <tr key={order.id} className="transition hover:bg-blue-50">
+                            <td className="p-4 font-mono font-bold text-blue-600">{order?.orderInfo?.poNumber || '-'}</td>
+                            <td className="p-4 font-medium text-gray-900">
+                              <button type="button" onClick={(event) => openCustomerHistory(order?.orderInfo?.customer, event)} className="text-left font-medium underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
+                                {order?.orderInfo?.customer || '-'}
+                              </button>
+                            </td>
+                            <td className="p-4 text-gray-500">
+                              <div className="flex items-center gap-2">
+                                <span>{order?.orderInfo?.phone || '-'}</span>
+                                <TelegramCustomerIcon phone={order?.orderInfo?.phone} size={16} showLabel={false} />
+                              </div>
+                            </td>
+                            <td className="p-4 text-gray-500">{order?.orderInfo?.date || '-'}</td>
+                            <td className="p-4 font-medium text-gray-700">{order?.orderInfo?.deadline || '-'}</td>
+                            <td className="p-4"><span className="rounded bg-gray-100 px-2 py-1 font-bold text-gray-600">{order?.orderInfo?.quantity || 0}</span></td>
+                            <td className="p-4 text-gray-500">{getReportStatusLabel(order)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {viewMode === 'archive' && (
+              <div className="mx-auto max-w-6xl space-y-5 print:hidden">
+                <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-800 md:text-2xl">Completed Archive</h2>
+                    <p className="mt-1 text-sm text-gray-500">Order ដែលបានបញ្ចប់ ត្រូវបានរក្សាទុកទីនេះ ដើម្បីឱ្យ list ស្អាត។</p>
+                  </div>
+                  <span className="rounded-full bg-slate-100 px-3 py-1.5 text-sm font-bold text-slate-700">{archivedOrders.length} archived</span>
+                </div>
+
+                <div className="space-y-3 md:hidden">
+                  {archivedOrders.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-gray-200 bg-white px-4 py-10 text-center text-sm italic text-gray-400">មិនទាន់មាន completed orders</div>
+                  ) : archivedOrders.map((order) => (
+                    <div key={order.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-mono text-sm font-black text-blue-600">{order.orderInfo.poNumber || '-'}</p>
+                          <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="mt-1 max-w-full truncate text-left text-base font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:text-blue-700">{order.orderInfo.customer || '-'}</button>
+                        </div>
+                        <span className="rounded-full bg-green-50 px-2.5 py-1 text-xs font-bold text-green-700">Completed</span>
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-slate-500">
+                        <div><span className="font-bold text-slate-700">Date:</span> {order.orderInfo.date || '-'}</div>
+                        <div><span className="font-bold text-slate-700">Deadline:</span> {order.orderInfo.deadline || '-'}</div>
+                        <div><span className="font-bold text-slate-700">Qty:</span> {order.orderInfo.quantity || 0}</div>
+                        <div><span className="font-bold text-slate-700">Status:</span> {getReportStatusLabel(order)}</div>
+                      </div>
+                      <button type="button" onClick={() => handleLoad(order)} className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-100">
+                        <Eye size={16} />
+                        Open
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm md:block">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead className="border-b border-gray-200 bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                        <tr>
+                          <th className="p-4">PO Number</th>
+                          <th className="p-4">Customer</th>
+                          <th className="p-4">Order Date</th>
+                          <th className="p-4">Deadline</th>
+                          <th className="p-4">Qty</th>
+                          <th className="p-4">Status</th>
+                          <th className="p-4 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 text-sm">
+                        {archivedOrders.length === 0 ? (
+                          <tr><td colSpan="7" className="p-8 text-center italic text-gray-400">មិនទាន់មាន completed orders</td></tr>
+                        ) : archivedOrders.map((order) => (
+                          <tr key={order.id} className="transition hover:bg-green-50">
+                            <td className="p-4 font-mono font-bold text-blue-600">{order.orderInfo.poNumber || '-'}</td>
+                            <td className="p-4 font-medium text-gray-900">
+                              <button type="button" onClick={(event) => openCustomerHistory(order.orderInfo.customer, event)} className="text-left font-medium underline decoration-slate-300 underline-offset-4 hover:text-blue-700">
+                                {order.orderInfo.customer || '-'}
+                              </button>
+                            </td>
+                            <td className="p-4 text-gray-500">{order.orderInfo.date || '-'}</td>
+                            <td className="p-4 text-gray-500">{order.orderInfo.deadline || '-'}</td>
+                            <td className="p-4"><span className="rounded bg-gray-100 px-2 py-1 font-bold text-gray-600">{order.orderInfo.quantity || 0}</span></td>
+                            <td className="p-4 text-gray-500">{getReportStatusLabel(order)}</td>
+                            <td className="p-4 text-right">
+                              <button type="button" onClick={() => handleLoad(order)} className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-slate-200">
+                                <Eye size={14} />
+                                Open
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {viewMode === 'users' && isAdmin && (
+              <div className="mx-auto max-w-5xl space-y-5 print:hidden">
+                <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-800 md:text-2xl">User Login</h2>
+                    <p className="mt-1 text-sm text-gray-500">Admin អាចប្តូរ password និងបិទ/បើក login សម្រាប់ role នីមួយៗ។</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={resetRoleLogins}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm font-bold text-amber-700 transition hover:bg-amber-100"
+                  >
+                    <RefreshCw size={16} />
+                    Reset Default
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-800">
+                  Admin login មិនអាចបិទបានទេ។ Passwords ត្រូវបានរក្សាទុកក្នុង browser local storage របស់ device នេះ។
+                </div>
+
+                <div className="grid gap-3">
+                  {Object.values(ROLES).map((role) => {
+                    const isRoleAdmin = role.id === 'admin';
+                    const enabled = roleEnabled[role.id] !== false || isRoleAdmin;
+                    return (
+                      <div key={role.id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-black text-slate-900">{role.label}</p>
+                            <p className="mt-1 text-xs font-medium text-slate-400">{role.id}</p>
+                          </div>
+                          <div className="flex flex-col gap-2 md:w-[24rem] md:flex-row md:items-center">
+                            <input
+                              type="text"
+                              value={rolePasswords[role.id] ?? ''}
+                              onChange={(e) => updateRolePassword(role.id, e.target.value)}
+                              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-300 focus:bg-white focus:ring-4 focus:ring-blue-100"
+                              placeholder="Password"
+                            />
+                            <label className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-bold ${enabled ? 'border-green-200 bg-green-50 text-green-700' : 'border-slate-200 bg-slate-50 text-slate-400'} ${isRoleAdmin ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}>
+                              <input
+                                type="checkbox"
+                                checked={enabled}
+                                disabled={isRoleAdmin}
+                                onChange={(e) => updateRoleEnabled(role.id, e.target.checked)}
+                                className="h-4 w-4"
+                              />
+                              {enabled ? 'Enabled' : 'Disabled'}
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Telegram Alert Settings */}
+                <div className="rounded-3xl bg-white border border-slate-200 shadow-xl overflow-hidden mt-8 transition-all hover:shadow-2xl">
+                  {/* Header */}
+                  <div className="bg-gradient-to-r from-blue-600 via-blue-500 to-cyan-500 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="text-white">
+                      <h3 className="text-2xl font-extrabold flex items-center gap-3">
+                        <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm border border-white/20">
+                          <Send size={24} className="text-white" />
+                        </div>
+                        ការកំណត់ Telegram Alert
+                      </h3>
+                      <p className="text-sm text-blue-50 mt-2 font-medium opacity-90 max-w-xl">
+                        គ្រប់គ្រងការជូនដំណឹងទៅកាន់ Telegram (Bot Token, Chat ID) និងកំណត់កាលវិភាគបញ្ជូនរបាយការណ៍សរុប។
+                      </p>
+                    </div>
+
+                    <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        className="sr-only peer"
+                        checked={telegramConfig.enabled}
+                        onChange={(e) => setTelegramConfig(prev => ({ ...prev, enabled: e.target.checked }))}
+                      />
+                      <div className="w-16 h-8 bg-black/20 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-7 after:w-7 after:transition-all peer-checked:bg-green-400"></div>
+                      <span className="ml-3 text-sm font-bold text-white uppercase tracking-wider">
+                        {telegramConfig.enabled ? 'បើក (On)' : 'បិទ (Off)'}
+                      </span>
+                    </label>
+                  </div>
+
+                  {telegramConfig.enabled && (
+                    <div className="p-6 md:p-8 space-y-8 animate-in fade-in slide-in-from-top-4 duration-500">
+
+                      {/* Connection Section */}
+                      <div className="space-y-5">
+                        <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest flex items-center gap-2 border-b-2 border-slate-100 pb-3">
+                          <Shield size={18} className="text-blue-500" /> ការតភ្ជាប់ (Connection Setup)
+                        </h4>
+
+                        <div className="grid gap-6 md:grid-cols-2">
+                          <div className="flex flex-col gap-2 md:col-span-2">
+                            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">របៀបផ្ញើ (Delivery Mode)</label>
+                            <div className="flex bg-slate-100 p-1.5 rounded-2xl shadow-inner">
+                              <button
+                                type="button"
+                                onClick={() => setTelegramConfig(prev => ({ ...prev, useProxy: false }))}
+                                className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm transition-all ${!telegramConfig.useProxy ? 'bg-white text-blue-600 shadow-md transform scale-[1.01]' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'}`}
+                              >
+                                ⚡ ផ្ញើផ្ទាល់ (Direct Send)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setTelegramConfig(prev => ({ ...prev, useProxy: true }))}
+                                className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm transition-all ${telegramConfig.useProxy ? 'bg-white text-blue-600 shadow-md transform scale-[1.01]' : 'text-slate-500 hover:text-slate-700 hover:bg-slate-200/50'}`}
+                              >
+                                🌐 តាម Proxy Server
+                              </button>
+                            </div>
+                          </div>
+
+                          {!telegramConfig.useProxy ? (
+                            <div className="flex flex-col gap-2 md:col-span-2 group">
+                              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Bot Token</label>
+                              <div className="relative">
+                                <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
+                                  <Lock size={18} />
+                                </div>
+                                <input
+                                  type="text"
+                                  value={telegramConfig.botToken || ''}
+                                  onChange={(e) => setTelegramConfig(prev => ({ ...prev, botToken: e.target.value }))}
+                                  className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
+                                  placeholder="ឧទាហរណ៍៖ 8758472072:AAFu4RY..."
+                                />
+                              </div>
+                              <p className="text-[11px] font-medium text-slate-400 pl-1">បង្កើត bot តាមរយៈ <span className="text-blue-500">@BotFather</span> នៅក្នុង Telegram ដើម្បីទទួលបាន Token នេះ។</p>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col gap-2 md:col-span-2 group">
+                              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Proxy URL</label>
+                              <div className="relative">
+                                <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
+                                  <Lock size={18} />
+                                </div>
+                                <input
+                                  type="text"
+                                  value={telegramConfig.proxyUrl || ''}
+                                  onChange={(e) => setTelegramConfig(prev => ({ ...prev, proxyUrl: e.target.value }))}
+                                  className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
+                                  placeholder="ឧទាហរណ៍៖ http://localhost:8787/telegram/send"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="flex flex-col gap-2 md:col-span-2 group">
+                            <label className="text-xs font-bold text-slate-500 uppercase tracking-wider">Default Chat ID (គ្រុបគោលដៅ)</label>
+                            <div className="relative">
+                              <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
+                                <User size={18} />
+                              </div>
+                              <input
+                                type="text"
+                                value={telegramConfig.defaultChatId || ''}
+                                onChange={(e) => setTelegramConfig(prev => ({ ...prev, defaultChatId: e.target.value }))}
+                                className="w-full rounded-2xl border-2 border-slate-100 bg-slate-50 pl-12 pr-4 py-3.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10 shadow-sm"
+                                placeholder="-1001234567890 ឬ 886119797"
+                              />
+                            </div>
+                            <p className="text-[11px] font-medium text-slate-400 pl-1">ស្វែងរក Chat ID តាមរយៈ <span className="text-blue-500">@userinfobot</span> ឬ <span className="text-blue-500">@GetMyChatID_Bot</span>។</p>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Schedule Section */}
+                      <div className="bg-slate-50 rounded-3xl p-6 md:p-8 border-2 border-slate-100 shadow-inner">
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                          <div>
+                            <h4 className="text-base font-black text-slate-800 flex items-center gap-2">
+                              <Clock size={20} className="text-blue-600" /> កំណត់ម៉ោងផ្ញើរបាយការណ៍ (Scheduled Alert)
+                            </h4>
+                            <p className="text-sm font-medium text-slate-500 mt-2 max-w-lg leading-relaxed">
+                              ផ្ញើសារសរុបការងារនៅសល់ជារៀងរាល់ថ្ងៃនៅម៉ោងដែលបានកំណត់។ <br className="hidden md:block" />ប្រព័ន្ធនឹងផ្ញើដោយស្វ័យប្រវត្តិ ប្រសិនបើមានផ្ទាំងកម្មវិធីបើកចោលយ៉ាងហោចណាស់មួយ។
+                            </p>
+                          </div>
+                          <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-2 sm:mt-0">
+                            <input
+                              type="checkbox"
+                              className="sr-only peer"
+                              checked={telegramConfig.scheduleEnabled}
+                              onChange={(e) => setTelegramConfig(prev => ({ ...prev, scheduleEnabled: e.target.checked }))}
+                            />
+                            <div className="w-14 h-7 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-600 shadow-inner"></div>
+                          </label>
+                        </div>
+
+                        {telegramConfig.scheduleEnabled && (
+                          <div className="mt-6 pt-6 border-t-2 border-slate-200/60 flex items-center gap-5 animate-in slide-in-from-top-2 duration-300">
+                            <div className="p-3 bg-white rounded-2xl shadow-sm border border-slate-100 flex items-center gap-4">
+                              <label className="text-sm font-black text-slate-700 uppercase tracking-wider pl-2">ម៉ោង (Time):</label>
+                              <input
+                                type="time"
+                                value={telegramConfig.scheduleTime || '17:00'}
+                                onChange={(e) => setTelegramConfig(prev => ({ ...prev, scheduleTime: e.target.value }))}
+                                className="rounded-xl border-2 border-slate-200 bg-slate-50 px-4 py-2.5 text-base font-black text-blue-700 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-500/20 focus:bg-white"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Actions */}
+                      <div className="flex flex-col-reverse sm:flex-row gap-4 justify-end pt-6 border-t-2 border-slate-100">
+                        <button
+                          type="button"
+                          disabled={testingTelegramConnection}
+                          onClick={handleTestTelegramConnection}
+                          className="inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-slate-200 bg-white px-6 py-3.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300 disabled:opacity-50 active:scale-95"
+                        >
+                          {testingTelegramConnection ? (
                             <>
-                              <div className="relative w-full h-full flex items-center justify-center"><img src={img} className="max-h-full max-w-full object-contain p-2" crossOrigin="anonymous" />{!isGeneratingPDF && isAdmin && (<button onClick={() => removeImage(idx)} className="absolute top-2 right-2 p-1 bg-white rounded-full shadow text-red-500 hover:text-red-700 print:hidden"><X size={16} /></button>)}</div>
+                              <RefreshCw size={18} className="animate-spin text-slate-400" />កំពុងសាកល្បង...
                             </>
                           ) : (
                             <>
-                              <TShirtMockup uploadedImage={null} color={specs.colorValue} />
-                              {!isGeneratingPDF && isAdmin && (
-                                <label className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center bg-black/5 text-gray-500 opacity-100 transition hover:text-blue-500 md:opacity-0 md:hover:opacity-100"><Upload size={32} className="mb-2" /><span className="text-xs font-medium">Upload Image {idx + 1}</span><input type="file" className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, idx)} /></label>
-                              )}
+                              <Send size={18} className="text-slate-400" />តេស្តសាកល្បង (Test)
                             </>
                           )}
-                        </div>
-                      ))}
-                    </div>
-                    {/* Detail Inputs below image */}
-                    <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="md:col-span-2">
-                        <label className="block text-xs font-bold text-gray-500 mb-1">អាវម៉ូត (ត្បាញកអាវ/ចុងដៃ)</label>
-                        <select
-                          disabled={!isAdmin}
-                          value={specs.styleOption}
-                          onChange={(e) => setSpecs({ ...specs, styleOption: e.target.value })}
-                          className={`w-full p-2 border rounded-lg text-sm font-medium outline-none ${!isAdmin ? 'bg-gray-100 text-gray-500' : 'bg-white'}`}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingTelegramSettings}
+                          onClick={handleSaveTelegramSettings}
+                          className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-cyan-600 px-8 py-3.5 text-sm font-black text-white transition-all hover:from-blue-700 hover:to-cyan-700 active:scale-95 disabled:opacity-50 shadow-xl shadow-blue-500/30"
                         >
-                          {STYLE_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
-                        </select>
+                          {savingTelegramSettings ? (
+                            <>
+                              <RefreshCw size={18} className="animate-spin" />កំពុងរក្សាទុក...
+                            </>
+                          ) : (
+                            <>
+                              <Save size={18} />រក្សាទុក (Save)
+                            </>
+                          )}
+                        </button>
                       </div>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Front Logo Size</label>
-                        <input
-                          type="text"
-                          disabled={!isAdmin}
-                          className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
-                          value={specs.logoFrontSize}
-                          onChange={(e) => setSpecs({ ...specs, logoFrontSize: e.target.value })}
-                          placeholder="Ex: 10cm"
-                        />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {viewMode === 'form' && (
+              <div className="max-w-7xl mx-auto animate-in fade-in duration-300">
+                {!isGeneratingPDF && (
+                  <section className="mb-4 overflow-hidden rounded-[28px] bg-gradient-to-br from-slate-950 via-blue-950 to-cyan-700 p-5 text-white shadow-[0_25px_60px_-30px_rgba(15,23,42,0.9)] md:hidden print:hidden">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-cyan-100/70">Current Order</p>
+                        <h2 className="mt-3 truncate text-2xl font-black leading-tight">{orderInfo.poNumber || 'New Order'}</h2>
+                        <p className="mt-2 text-sm text-blue-100/80">{orderInfo.customer || 'Add customer details and production notes.'}</p>
                       </div>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Back Logo Size</label>
-                        <input
-                          type="text"
-                          disabled={!isAdmin}
-                          className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
-                          value={specs.logoBackSize}
-                          onChange={(e) => setSpecs({ ...specs, logoBackSize: e.target.value })}
-                          placeholder="Ex: A4"
-                        />
+                      <span className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold ${orderInfo.status === 'production' ? 'bg-emerald-400/15 text-emerald-100 ring-1 ring-emerald-200/20' : 'bg-white/15 text-white ring-1 ring-white/20'}`}>
+                        {orderInfo.status === 'production' ? 'Live' : 'Draft'}
+                      </span>
+                    </div>
+                    <div className="mt-5 grid grid-cols-3 gap-2">
+                      <div className="rounded-2xl bg-white/12 px-3 py-3 backdrop-blur">
+                        <p className="text-[10px] uppercase tracking-[0.2em] text-cyan-100/70">Qty</p>
+                        <p className="mt-2 text-2xl font-black">{orderInfo.quantity || 0}</p>
                       </div>
-                      <div className="md:col-span-2">
-                        <label className="block text-xs font-bold text-gray-500 mb-1">Logo Color</label>
-                        <input
-                          type="text"
-                          disabled={!isAdmin}
-                          className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
-                          value={specs.logoColor}
-                          onChange={(e) => setSpecs({ ...specs, logoColor: e.target.value })}
-                          placeholder="Ex: White / Red"
-                        />
+                      <div className="rounded-2xl bg-white/12 px-3 py-3 backdrop-blur">
+                        <p className="text-[10px] uppercase tracking-[0.2em] text-cyan-100/70">Deadline</p>
+                        <p className="mt-2 truncate text-sm font-bold">{orderInfo.deadline || '-'}</p>
+                      </div>
+                      <div className="rounded-2xl bg-white/12 px-3 py-3 backdrop-blur">
+                        <p className="text-[10px] uppercase tracking-[0.2em] text-cyan-100/70">Role</p>
+                        <p className="mt-2 truncate text-sm font-bold">{currentRoleLabel}</p>
                       </div>
                     </div>
                   </section>
+                )}
+                {/* Action Bar */}
+                <div className={`mb-6 flex flex-col gap-3 rounded-[24px] border border-white/70 bg-white/90 p-3 shadow-[0_18px_50px_-28px_rgba(15,23,42,0.45)] backdrop-blur ${isGeneratingPDF ? 'hidden' : 'print:hidden'} sm:flex-row sm:items-start sm:justify-between sm:p-4`}>
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                    <button onClick={() => setViewMode('list')} className="rounded-2xl bg-slate-100 p-2.5 text-slate-700 transition hover:bg-slate-200"><ArrowLeft size={20} /></button>
+                    <h2 className="text-lg font-bold text-gray-800 sm:text-2xl">{orderInfo.poNumber ? `Order: ${orderInfo.poNumber}` : 'ការកុម្ម៉ង់ថ្មី'}</h2>
+                    {orderInfo.status === 'pending_operation' && <span className="bg-purple-100 text-purple-700 px-2 py-1 rounded text-xs sm:text-sm font-bold flex items-center gap-1"><Lock size={12} /> Pending Operation</span>}
+                    {orderInfo.status === 'production' && <span className="bg-green-100 text-green-700 px-2 py-1 rounded text-xs sm:text-sm font-bold flex items-center gap-1"><RefreshCw size={12} /> In Production</span>}
+                  </div>
+                  <div className="hidden w-full flex-col gap-2 sm:flex sm:w-auto sm:flex-row">
+                    {isOperation && orderInfo.status === 'pending_operation' && (<button onClick={() => openApproveModal({ orderInfo, stepsData })} className="flex w-full items-center justify-center gap-2 rounded-lg bg-purple-600 px-4 py-2 text-white shadow-sm transition hover:bg-purple-700 sm:w-auto"><Send size={18} /> Approve & Send</button>)}
+                    {isAdmin && <button onClick={handleSave} disabled={saving} className="flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-white shadow-sm transition hover:bg-green-700 sm:w-auto"><Save size={18} /> Save</button>}
+                    <button onClick={handleDownloadPDF} className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white shadow-sm transition hover:bg-blue-700 sm:w-auto"><FileDown size={18} /> PDF</button>
+                  </div>
+                </div>
 
-                  {!isGeneratingPDF && (
-                    <section className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm print:border-black print:mt-6 sm:p-6">
-                      <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><Clock size={18} /> តាមដានស្ថានភាព (Status)</h2>
-                      <div className={`space-y-3 ${orderInfo.status === 'pending_operation' ? 'opacity-50 pointer-events-none' : ''}`}>
-                        {STEPS.map((step, index) => {
-                          const stepInfo = stepsData[index] || { status: 'pending', quantity: 0 };
-                          const status = stepInfo.status;
-                          const canClick = hasPermission(index);
-                          const roleName = ROLES[Object.keys(ROLES).find(k => ROLES[k].id === step.role)]?.label;
-                          const _isPrevCompleted = index === 0 || (stepsData[index - 1] && stepsData[index - 1].status === 'completed');
-                          // Bypass sequential check if startStep is set and index matches or follows
-                          const ready = isStepReady(index, stepsData, orderInfo.startStep || 0);
+                {/* Loading Overlay */}
+                {isGeneratingPDF && (
+                  <div className="fixed inset-0 bg-white/95 z-50 flex flex-col items-center justify-center"><FileDown size={48} className="text-blue-600 animate-bounce mb-4" /><p className="text-xl font-bold text-gray-700">កំពុងបង្កើត PDF...</p></div>
+                )}
 
-                          return (
-                            <div key={step.id} className={`flex flex-col items-start gap-3 rounded-lg border p-3 transition-all sm:flex-row sm:items-center sm:gap-4 ${status === 'in_progress' ? 'bg-blue-50 border-blue-200 shadow-sm' : status === 'completed' ? 'bg-green-50 border-green-200' : 'bg-white border-gray-100'} print:border-gray-300 print:p-1`}>
-                              <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm ${status === 'completed' ? 'bg-green-500' : status === 'in_progress' ? 'bg-blue-500 animate-pulse' : 'bg-gray-300'}`}>
-                                {status === 'completed' ? <CheckSquare size={16} /> : <span className="font-bold text-xs">{index + 1}</span>}
-                              </div>
-                              <div className="flex-1 self-stretch">
-                                <div className="mb-1 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                  <span className={`font-bold text-sm ${status === 'completed' ? 'text-green-800' : 'text-gray-700'}`}>{step.label}</span>
-                                  <span className="self-start rounded-full bg-gray-100 px-2 py-0.5 text-[10px] text-gray-400 print:hidden">{roleName}</span>
-                                </div>
-                                <div className="flex flex-col gap-1">
-                                  <div className="flex items-center gap-2">
-                                    {status === 'pending' && (
-                                      canClick && ready ?
-                                        <button onClick={() => openReceiveModal({ orderInfo, stepsData }, index)} className="text-xs bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 flex items-center gap-1 shadow-sm transition"><Play size={10} /> ទទួលការងារ</button> :
-                                        <span className="text-xs text-gray-400 flex items-center gap-1">
-                                          {!canClick && !status && !isAdmin && !isOperation && <Lock size={12} />}
-                                          {isAdmin || isOperation ? 'រង់ចាំ' : (canClick ? 'រង់ចាំជំហានមុន' : 'គ្មានសិទ្ធិ')}
-                                        </span>
-                                    )}
-                                    {status === 'in_progress' && (
-                                      <div className="flex items-center gap-3 w-full justify-between"><span className="text-xs font-bold text-blue-700">កំពុងធ្វើ... ({stepInfo.quantity} pcs)</span>{canClick && <button onClick={() => openConfirmComplete({ orderInfo, stepsData }, index)} className="text-xs bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 flex items-center gap-1 shadow-sm transition"><CheckCircle size={10} /> បញ្ចប់</button>}</div>
-                                    )}
-                                    {status === 'completed' && <span className="text-xs font-bold text-green-700 flex items-center gap-1"><CheckCircle size={12} /> រួចរាល់ ({stepInfo.quantity} pcs)</span>}
-                                  </div>
-                                  {(stepInfo.receivedAt || stepInfo.completedAt || stepInfo.handoffNote) && (<div className="text-[10px] text-gray-500 mt-1 pl-1 border-l-2 border-gray-200">{stepInfo.receivedAt && <div>• ទទួល: {formatDate(stepInfo.receivedAt)} {stepInfo.receivedBy ? `ដោយ ${stepInfo.receivedBy}` : ''}</div>}{stepInfo.completedAt && <div>• បញ្ចប់: {formatDate(stepInfo.completedAt)}</div>}{stepInfo.handoffNote && <div>• Note: {stepInfo.handoffNote}</div>}</div>)}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
+                {/* PRINTABLE CONTENT */}
+                <div ref={contentRef} id="printable-area" className={`${isGeneratingPDF ? 'p-8 bg-white' : ''}`}>
+                  <div className={`${isGeneratingPDF ? 'flex' : 'hidden print:flex'} justify-between items-start mb-8 border-b-2 border-gray-700 pb-5`}>
+                    <div>
+                      <h1 className="text-[34px] leading-tight font-extrabold text-gray-800 mb-4 tracking-tight">PRODUCTION TICKET</h1>
+                      <div className="grid grid-cols-2 gap-x-12 gap-y-2 text-[15px]">
+                        <div><span className="text-gray-500 font-semibold">លេខទូរស័ព្ទ:</span> <span className="ml-2 font-semibold">{orderInfo.phone || '-'}</span></div>
+                        <div className="col-span-2 mt-2"><span className="text-red-500 font-bold">ថ្ងៃកំណត់:</span> <span className="ml-2 font-bold text-red-600 border border-red-200 bg-red-50 px-2 rounded">{orderInfo.deadline || '-'}</span></div>
                       </div>
-                    </section>
-                  )}
-                  <div className={`${isGeneratingPDF ? 'flex' : 'hidden print:flex'} justify-between mt-12 pt-8 border-t-2 border-gray-300 break-inside-avoid`}><div className="text-center w-1/3"><p className="mb-12 font-bold text-gray-800">អ្នករៀបចំ</p><div className="border-t border-black w-2/3 mx-auto"></div></div><div className="text-center w-1/3"><p className="mb-12 font-bold text-gray-800">QC / អ្នកត្រួតពិនិត្យ</p><div className="border-t border-black w-2/3 mx-auto"></div></div><div className="text-center w-1/3"><p className="mb-12 font-bold text-gray-800">អតិថិជន</p><div className="border-t border-black w-2/3 mx-auto"></div></div></div>
+                    </div>
+                    <div className="flex flex-col items-center justify-center bg-white p-2 border border-gray-300 rounded-lg">
+                      <img src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(orderInfo.poNumber)}`} alt="PO QR Code" className="w-24 h-24 mb-1" crossOrigin="anonymous" />
+                      <span className="text-[10px] font-mono text-gray-400">{orderInfo.poNumber}</span>
+                    </div>
+                  </div>
+
+                  <div className={`grid grid-cols-1 lg:grid-cols-3 gap-6 ${isGeneratingPDF ? 'grid-cols-3 gap-6' : 'print:grid-cols-3 print:gap-6'}`}>
+                    <div className={`lg:col-span-1 space-y-6 ${isGeneratingPDF ? 'col-span-1' : 'print:col-span-1'}`}>
+                      {!isGeneratingPDF && (
+                        <section className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm print:hidden sm:p-5">
+                          <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><User size={18} /> ព័ត៌មានអតិថិជន</h2>
+                          <div className="space-y-3">
+                            <input disabled={!isAdmin} type="text" value={orderInfo.customer} onChange={(e) => setOrderInfo({ ...orderInfo, customer: e.target.value })} className={`w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100 text-gray-500 border-gray-200' : 'border-gray-300'}`} placeholder="ឈ្មោះ..." />
+                            {orderInfo.customer && (
+                              <button type="button" onClick={(event) => openCustomerHistory(orderInfo.customer, event)} className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-bold text-blue-700 transition hover:bg-blue-100">
+                                <History size={16} />
+                                Customer History
+                              </button>
+                            )}
+                            <div className="flex items-center gap-2">
+                              <input disabled={!isAdmin} type="text" value={orderInfo.phone} onChange={(e) => setOrderInfo({ ...orderInfo, phone: e.target.value })} className={`w-full p-2.5 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100 text-gray-500 border-gray-200' : 'border-gray-300'}`} placeholder="លេខទូរស័ព្ទ..." />
+                              {orderInfo.phone && <TelegramCustomerIcon phone={orderInfo.phone} showLabel={true} size={18} />}
+                            </div>
+                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                              <input disabled={!isAdmin} type="date" value={orderInfo.date} onChange={(e) => setOrderInfo({ ...orderInfo, date: e.target.value })} className={`w-full p-2.5 border rounded-lg outline-none ${!isAdmin ? 'bg-gray-100 text-gray-500 border-gray-200' : 'border-gray-300'}`} />
+                              <input disabled={!isAdmin} type="date" value={orderInfo.deadline} onChange={(e) => setOrderInfo({ ...orderInfo, deadline: e.target.value })} className={`w-full p-2.5 border rounded-lg outline-none font-medium ${!isAdmin ? 'bg-gray-100 text-gray-500 border-gray-200' : 'border-red-200 bg-red-50 text-red-600'}`} />
+                            </div>
+                          </div>
+                        </section>
+                      )}
+                      <section className={`bg-white p-4 rounded-xl border border-gray-200 shadow-sm sm:p-5 ${isGeneratingPDF ? 'break-inside-avoid p-0 border-0 shadow-none' : 'print:break-inside-avoid print:p-0 print:border-0 print:shadow-none'}`}>
+                        <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><Shirt size={18} /> លក្ខណៈបច្ចេកទេស</h2>
+                        <div className="space-y-4 text-sm">
+                          <div className="pt-2">
+                            <span className="block text-xs text-gray-400 mb-1">ការពិពណ៌នាបន្ថែម៖</span>
+                            {isGeneratingPDF ? (
+                              <div className="p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-medium" style={{ lineHeight: '2.2', fontFamily: '"Noto Sans Khmer", sans-serif', unicodeBidi: 'plaintext' }}>{renderMixedText(specs.description)}</div>
+                            ) : (
+                              <textarea disabled={!isAdmin} className={`w-full p-2 border rounded-lg text-sm leading-7 focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100' : ''}`} rows="5" placeholder="សរសេរលម្អិតពីអាវ (ម៉ូត, ពណ៌, របៀបដេរ...)" value={specs.description} onChange={(e) => setSpecs({ ...specs, description: e.target.value })} />
+                            )}
+                            {!isGeneratingPDF && <div className="hidden print:block p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-medium" style={{ lineHeight: '2.2', fontFamily: '"Noto Sans Khmer", sans-serif', unicodeBidi: 'plaintext' }}>{renderMixedText(specs.description)}</div>}
+                          </div>
+                          <div>
+                            <span className="block text-xs text-gray-400 mb-1">កំណត់ចំណាំបន្ថែម</span>
+                            {isGeneratingPDF ? (
+                              <div className="p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-medium" style={{ lineHeight: '2.2', fontFamily: '"Noto Sans Khmer", sans-serif', unicodeBidi: 'plaintext' }}>{renderMixedText(specs.technicalNotes)}</div>
+                            ) : (
+                              <textarea disabled={!isAdmin} className={`w-full p-2 border rounded-lg text-sm leading-7 focus:ring-2 focus:ring-blue-500 outline-none ${!isAdmin ? 'bg-gray-100' : ''}`} rows="4" placeholder="សរសេរព័ត៌មានបន្ថែមសម្រាប់ផ្នែកផលិត..." value={specs.technicalNotes} onChange={(e) => setSpecs({ ...specs, technicalNotes: e.target.value })} />
+                            )}
+                            {!isGeneratingPDF && <div className="hidden print:block p-2 border rounded text-sm min-h-[60px] whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-medium" style={{ lineHeight: '2.2', fontFamily: '"Noto Sans Khmer", sans-serif', unicodeBidi: 'plaintext' }}>{renderMixedText(specs.technicalNotes)}</div>}
+                          </div>
+                        </div>
+                      </section>
+                      <section className={`bg-white p-4 rounded-xl border border-gray-200 shadow-sm sm:p-5 ${isGeneratingPDF ? 'p-0 border-0 shadow-none mt-4' : 'print:p-0 print:border-0 print:shadow-none print:mt-4'}`}>
+                        <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><LayoutList size={18} /> ចំនួន & ទំហំ</h2>
+                        {['male', 'female', 'kids_male', 'kids_female'].map(category => (
+                          <div key={category} className="mb-3">
+                            <h4 className="text-xs font-bold text-gray-500 uppercase mb-2">{category.replace('_', ' ')}</h4>
+                            <div className={`grid grid-cols-3 gap-2 ${category.includes('kids') ? 'sm:grid-cols-6' : 'sm:grid-cols-7'}`}>
+                              {getOrderedSizeKeys(orderInfo.sizes[category], category).map(size => (
+                                <div key={size} className="flex flex-col">
+                                  <label className="text-[10px] text-center font-bold mb-1 text-gray-400">{size}</label>
+                                  {isGeneratingPDF ? (
+                                    <div className={`p-1 text-center text-sm font-bold ${orderInfo.sizes[category][size] > 0 ? 'text-blue-700' : 'text-gray-400'}`}>
+                                      {orderInfo.sizes[category][size] ?? 0}
+                                    </div>
+                                  ) : (
+                                    <input disabled={!isAdmin} type="number" value={orderInfo.sizes[category][size]} onChange={(e) => setOrderInfo(prev => ({ ...prev, sizes: { ...prev.sizes, [category]: { ...prev.sizes[category], [size]: parseInt(e.target.value) || 0 } } }))} className={`p-1 border rounded text-center text-sm outline-none ${orderInfo.sizes[category][size] > 0 ? 'bg-blue-50 font-bold text-blue-700 border-blue-200' : 'bg-gray-50 text-gray-400'} ${!isAdmin ? 'bg-gray-50' : ''}`} min="0" />
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                        {/* Custom Items Section */}
+                        <div className="mb-3">
+                          <h4 className="text-xs font-bold text-gray-500 uppercase mb-2">ផ្សេងៗ (Other)</h4>
+                          {(orderInfo.customItems || [{ name: '', quantity: 0 }]).map((item, index) => (
+                            <div key={index} className="flex gap-2 mb-2 items-center">
+                              <input
+                                disabled={!isAdmin}
+                                type="text"
+                                placeholder="ឈ្មោះអាវផ្សេងៗ..."
+                                value={item.name}
+                                onChange={(e) => {
+                                  const newCustomItems = [...(orderInfo.customItems || [{ name: '', quantity: 0 }])];
+                                  newCustomItems[index].name = e.target.value;
+                                  setOrderInfo(prev => ({ ...prev, customItems: newCustomItems }));
+                                }}
+                                className={`flex-1 p-2 border rounded text-sm outline-none ${isGeneratingPDF ? 'border-0 font-bold bg-transparent' : ''} ${!isAdmin ? 'bg-gray-50' : ''}`}
+                              />
+                              <input
+                                disabled={!isAdmin}
+                                type="number"
+                                placeholder="ចំនួន"
+                                value={item.quantity || ''}
+                                onChange={(e) => {
+                                  const newCustomItems = [...(orderInfo.customItems || [{ name: '', quantity: 0 }])];
+                                  newCustomItems[index].quantity = parseInt(e.target.value) || 0;
+                                  setOrderInfo(prev => ({ ...prev, customItems: newCustomItems }));
+                                }}
+                                className={`w-24 p-2 border rounded text-center text-sm outline-none ${isGeneratingPDF ? 'border-0 font-bold' : ''} ${item.quantity > 0 ? 'bg-blue-50 font-bold text-blue-700 border-blue-200' : 'bg-gray-50 text-gray-400'} ${!isAdmin ? 'bg-gray-50' : ''}`}
+                                min="0"
+                              />
+                              {isAdmin && !isGeneratingPDF && index === (orderInfo.customItems?.length || 1) - 1 && (
+                                <button
+                                  onClick={() => setOrderInfo(prev => ({ ...prev, customItems: [...(prev.customItems || [{ name: '', quantity: 0 }]), { name: '', quantity: 0 }] }))}
+                                  className="p-1 text-blue-600 hover:bg-blue-50 rounded"
+                                >
+                                  <PlusCircle size={18} />
+                                </button>
+                              )}
+                              {isAdmin && !isGeneratingPDF && (orderInfo.customItems?.length || 1) > 1 && (
+                                <button
+                                  onClick={() => {
+                                    const newCustomItems = [...orderInfo.customItems];
+                                    newCustomItems.splice(index, 1);
+                                    setOrderInfo(prev => ({ ...prev, customItems: newCustomItems }));
+                                  }}
+                                  className="p-1 text-red-600 hover:bg-red-50 rounded"
+                                >
+                                  <X size={18} />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        <div className={`flex justify-between items-center p-3 rounded-lg bg-gray-50 mt-4 ${isGeneratingPDF ? 'bg-white border-t-2 border-black rounded-none p-2' : 'print:bg-white print:border-t-2 print:border-black print:p-2'}`}><span className="font-bold text-gray-700">សរុប៖</span><span className="text-xl font-bold text-blue-700 print:text-black">{orderInfo.quantity} pcs</span></div>
+                      </section>
+                    </div>
+
+                    {/* RIGHT COLUMN */}
+                    <div className={`lg:col-span-2 space-y-6 ${isGeneratingPDF ? 'col-span-2' : 'print:col-span-2'}`}>
+                      <section className={`bg-white p-4 rounded-xl border border-gray-200 shadow-sm sm:p-6 ${isGeneratingPDF ? 'shadow-none border-0 p-0' : 'print:shadow-none print:border-0 print:p-0'}`}>
+                        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <h2 className="font-semibold text-gray-700 flex items-center gap-2"><ImageIcon size={18} /> គំរូអាវ</h2>
+                          <div className="flex items-center justify-between gap-2 print:hidden sm:justify-start">
+                            <span className="text-sm font-medium text-gray-600">ចំនួនរូបភាព:</span>
+                            <select className="border rounded p-1 text-sm outline-none" value={imageCount} onChange={(e) => handleImageCountChange(e.target.value)} disabled={!isAdmin}>{[1, 2, 3, 4].map(n => <option key={n} value={n}>{n}</option>)}</select>
+                          </div>
+                        </div>
+                        <div className={`grid gap-4 ${imageCount > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} ${isGeneratingPDF ? '' : 'print:grid'}`}>
+                          {uploadedImages.map((img, idx) => (
+                            <div key={idx} className={`relative flex h-56 flex-col items-center justify-center overflow-hidden rounded-xl border border-gray-100 bg-gray-50 sm:h-64 ${isGeneratingPDF ? 'border-0 bg-transparent' : 'print:border-0 print:bg-transparent'}`}>
+                              {img ? (
+                                <>
+                                  <div className="relative w-full h-full flex items-center justify-center"><img src={img} className="max-h-full max-w-full object-contain p-2" crossOrigin="anonymous" />{!isGeneratingPDF && isAdmin && (<button onClick={() => removeImage(idx)} className="absolute top-2 right-2 p-1 bg-white rounded-full shadow text-red-500 hover:text-red-700 print:hidden"><X size={16} /></button>)}</div>
+                                </>
+                              ) : (
+                                <>
+                                  <TShirtMockup uploadedImage={null} color={specs.colorValue} />
+                                  {!isGeneratingPDF && isAdmin && (
+                                    <label className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center bg-black/5 text-gray-500 opacity-100 transition hover:text-blue-500 md:opacity-0 md:hover:opacity-100"><Upload size={32} className="mb-2" /><span className="text-xs font-medium">Upload Image {idx + 1}</span><input type="file" className="hidden" accept="image/*" onChange={(e) => handleImageUpload(e, idx)} /></label>
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                        {/* Detail Inputs below image */}
+                        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="md:col-span-2">
+                            <label className="block text-xs font-bold text-gray-500 mb-1">អាវម៉ូត (ត្បាញកអាវ/ចុងដៃ)</label>
+                            <select
+                              disabled={!isAdmin}
+                              value={specs.styleOption}
+                              onChange={(e) => setSpecs({ ...specs, styleOption: e.target.value })}
+                              className={`w-full p-2 border rounded-lg text-sm font-medium outline-none ${!isAdmin ? 'bg-gray-100 text-gray-500' : 'bg-white'}`}
+                            >
+                              {STYLE_OPTIONS.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 mb-1">Front Logo Size</label>
+                            <input
+                              type="text"
+                              disabled={!isAdmin}
+                              className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
+                              value={specs.logoFrontSize}
+                              onChange={(e) => setSpecs({ ...specs, logoFrontSize: e.target.value })}
+                              placeholder="Ex: 10cm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-bold text-gray-500 mb-1">Back Logo Size</label>
+                            <input
+                              type="text"
+                              disabled={!isAdmin}
+                              className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
+                              value={specs.logoBackSize}
+                              onChange={(e) => setSpecs({ ...specs, logoBackSize: e.target.value })}
+                              placeholder="Ex: A4"
+                            />
+                          </div>
+                          <div className="md:col-span-2">
+                            <label className="block text-xs font-bold text-gray-500 mb-1">Logo Color</label>
+                            <input
+                              type="text"
+                              disabled={!isAdmin}
+                              className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
+                              value={specs.logoColor}
+                              onChange={(e) => setSpecs({ ...specs, logoColor: e.target.value })}
+                              placeholder="Ex: White / Red"
+                            />
+                          </div>
+                        </div>
+                      </section>
+
+                      {!isGeneratingPDF && (
+                        <section className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm print:border-black print:mt-6 sm:p-6">
+                          <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><Clock size={18} /> តាមដានស្ថានភាព (Status)</h2>
+                          <div className={`space-y-3 ${orderInfo.status === 'pending_operation' ? 'opacity-50 pointer-events-none' : ''}`}>
+                            {STEPS.map((step, index) => {
+                              const stepInfo = stepsData[index] || { status: 'pending', quantity: 0 };
+                              const status = stepInfo.status;
+                              const canClick = hasPermission(index);
+                              const roleName = ROLES[Object.keys(ROLES).find(k => ROLES[k].id === step.role)]?.label;
+                              const _isPrevCompleted = index === 0 || (stepsData[index - 1] && stepsData[index - 1].status === 'completed');
+                              // Bypass sequential check if startStep is set and index matches or follows
+                              const ready = isStepReady(index, stepsData, orderInfo.startStep || 0);
+
+                              return (
+                                <div key={step.id} className={`flex flex-col items-start gap-3 rounded-lg border p-3 transition-all sm:flex-row sm:items-center sm:gap-4 ${status === 'in_progress' ? 'bg-blue-50 border-blue-200 shadow-sm' : status === 'completed' ? 'bg-green-50 border-green-200' : 'bg-white border-gray-100'} print:border-gray-300 print:p-1`}>
+                                  <div className={`w-8 h-8 rounded-full flex items-center justify-center text-white shrink-0 shadow-sm ${status === 'completed' ? 'bg-green-500' : status === 'in_progress' ? 'bg-blue-500 animate-pulse' : 'bg-gray-300'}`}>
+                                    {status === 'completed' ? <CheckSquare size={16} /> : <span className="font-bold text-xs">{index + 1}</span>}
+                                  </div>
+                                  <div className="flex-1 self-stretch">
+                                    <div className="mb-1 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                      <span className={`font-bold text-sm ${status === 'completed' ? 'text-green-800' : 'text-gray-700'}`}>{step.label}</span>
+                                      <span className="self-start rounded-full bg-gray-100 px-2 py-0.5 text-[10px] text-gray-400 print:hidden">{roleName}</span>
+                                    </div>
+                                    <div className="flex flex-col gap-1">
+                                      <div className="flex items-center gap-2">
+                                        {status === 'pending' && (
+                                          canClick && ready ?
+                                            <button onClick={() => openReceiveModal({ orderInfo, stepsData }, index)} className="text-xs bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 flex items-center gap-1 shadow-sm transition"><Play size={10} /> ទទួលការងារ</button> :
+                                            <span className="text-xs text-gray-400 flex items-center gap-1">
+                                              {!canClick && !status && !isAdmin && !isOperation && <Lock size={12} />}
+                                              {isAdmin || isOperation ? 'រង់ចាំ' : (canClick ? 'រង់ចាំជំហានមុន' : 'គ្មានសិទ្ធិ')}
+                                            </span>
+                                        )}
+                                        {status === 'in_progress' && (
+                                          <div className="flex items-center gap-3 w-full justify-between"><span className="text-xs font-bold text-blue-700">កំពុងធ្វើ... ({stepInfo.quantity} pcs)</span>{canClick && <button onClick={() => openConfirmComplete({ orderInfo, stepsData }, index)} className="text-xs bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 flex items-center gap-1 shadow-sm transition"><CheckCircle size={10} /> បញ្ចប់</button>}</div>
+                                        )}
+                                        {status === 'completed' && <span className="text-xs font-bold text-green-700 flex items-center gap-1"><CheckCircle size={12} /> រួចរាល់ ({stepInfo.quantity} pcs)</span>}
+                                      </div>
+                                      {(stepInfo.receivedAt || stepInfo.completedAt || stepInfo.handoffNote) && (<div className="text-[10px] text-gray-500 mt-1 pl-1 border-l-2 border-gray-200">{stepInfo.receivedAt && <div>• ទទួល: {formatDate(stepInfo.receivedAt)} {stepInfo.receivedBy ? `ដោយ ${stepInfo.receivedBy}` : ''}</div>}{stepInfo.completedAt && <div>• បញ្ចប់: {formatDate(stepInfo.completedAt)}</div>}{stepInfo.handoffNote && <div>• Note: {stepInfo.handoffNote}</div>}</div>)}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      )}
+                      <div className={`${isGeneratingPDF ? 'flex' : 'hidden print:flex'} justify-between mt-12 pt-8 border-t-2 border-gray-300 break-inside-avoid`}><div className="text-center w-1/3"><p className="mb-12 font-bold text-gray-800">អ្នករៀបចំ</p><div className="border-t border-black w-2/3 mx-auto"></div></div><div className="text-center w-1/3"><p className="mb-12 font-bold text-gray-800">QC / អ្នកត្រួតពិនិត្យ</p><div className="border-t border-black w-2/3 mx-auto"></div></div><div className="text-center w-1/3"><p className="mb-12 font-bold text-gray-800">អតិថិជន</p><div className="border-t border-black w-2/3 mx-auto"></div></div></div>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
+            )}
 
-        {!isGeneratingPDF && viewMode === 'form' && (
-          <div className="fixed inset-x-4 bottom-[calc(1.2rem+env(safe-area-inset-bottom))] z-30 rounded-3xl border border-white/40 bg-white/85 p-2 shadow-[0_8px_40px_rgb(15,23,42,0.12)] backdrop-blur-xl md:hidden print:hidden">
-            <div className="mx-auto flex max-w-sm items-center gap-2">
-              <button onClick={() => setViewMode('list')} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 transition hover:bg-slate-200">
-                <ArrowLeft size={20} />
-              </button>
-              {isOperation && orderInfo.status === 'pending_operation' && (
-                <button onClick={() => openApproveModal({ orderInfo, stepsData })} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-purple-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-purple-500/25">
-                  <Send size={18} />
-                  Approve
-                </button>
-              )}
-              {isAdmin && (
-                <button onClick={handleSave} disabled={saving} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-green-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-green-500/25 disabled:cursor-not-allowed disabled:opacity-70">
-                  <Save size={18} />
-                  {saving ? 'Saving...' : 'Save'}
-                </button>
-              )}
-              <button onClick={handleDownloadPDF} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-blue-500/25">
-                <FileDown size={18} />
-                PDF
-              </button>
-            </div>
-          </div>
-        )}
-      </main>
+            {!isGeneratingPDF && viewMode === 'form' && (
+              <div className="fixed inset-x-4 bottom-[calc(1.2rem+env(safe-area-inset-bottom))] z-30 rounded-3xl border border-white/40 bg-white/85 p-2 shadow-[0_8px_40px_rgb(15,23,42,0.12)] backdrop-blur-xl md:hidden print:hidden">
+                <div className="mx-auto flex max-w-sm items-center gap-2">
+                  <button onClick={() => setViewMode('list')} className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 transition hover:bg-slate-200">
+                    <ArrowLeft size={20} />
+                  </button>
+                  {isOperation && orderInfo.status === 'pending_operation' && (
+                    <button onClick={() => openApproveModal({ orderInfo, stepsData })} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-purple-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-purple-500/25">
+                      <Send size={18} />
+                      Approve
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <button onClick={handleSave} disabled={saving} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-green-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-green-500/25 disabled:cursor-not-allowed disabled:opacity-70">
+                      <Save size={18} />
+                      {saving ? 'Saving...' : 'Save'}
+                    </button>
+                  )}
+                  <button onClick={handleDownloadPDF} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-blue-500/25">
+                    <FileDown size={18} />
+                    PDF
+                  </button>
+                </div>
+              </div>
+            )}
+          </main>
 
           {!isGeneratingPDF && viewMode === 'list' && (
             <>
