@@ -249,6 +249,18 @@ const DEFAULT_SPECS = {
   technicalNotes: '',
 };
 
+const DEFAULT_SLEEVE_TYPES = {
+  male: 'short',
+  female: 'short',
+  kids_male: 'short',
+  kids_female: 'short',
+};
+
+const SLEEVE_OPTIONS = [
+  { value: 'short', label: 'អាវដៃខ្លី (Short Sleeve)' },
+  { value: 'long', label: 'អាវដៃវែង (Long Sleeve)' },
+];
+
 const MAX_UPLOAD_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 const FIRESTORE_DOC_SAFE_LIMIT_BYTES = 950000;
 const DEFAULT_IMAGE_DATA_URL_TARGET_BYTES = 190 * 1024;
@@ -258,6 +270,31 @@ const MIN_COMPRESSED_IMAGE_MAX_SIDE = 720;
 const MIN_COMPRESSED_IMAGE_QUALITY = 0.45;
 
 const getByteSize = (value) => new Blob([value]).size;
+
+const flattenAuditValues = (value, prefix = '', output = {}) => {
+  if (prefix === 'uploadedImages' || prefix.startsWith('uploadedImages.') || prefix === 'savedAt' || prefix === 'id' || prefix === 'auditTrail' || prefix.startsWith('auditTrail.')) return output;
+  if (value === null || value === undefined || typeof value !== 'object') {
+    output[prefix] = value ?? null;
+    return output;
+  }
+  if (Array.isArray(value)) {
+    output[prefix] = JSON.stringify(value);
+    return output;
+  }
+  Object.entries(value).forEach(([key, nestedValue]) => {
+    flattenAuditValues(nestedValue, prefix ? `${prefix}.${key}` : key, output);
+  });
+  return output;
+};
+
+const getAuditChanges = (previousOrder, nextOrder) => {
+  const previousValues = flattenAuditValues(previousOrder);
+  const nextValues = flattenAuditValues(nextOrder);
+  const paths = new Set([...Object.keys(previousValues), ...Object.keys(nextValues)]);
+  return [...paths]
+    .filter((path) => JSON.stringify(previousValues[path]) !== JSON.stringify(nextValues[path]))
+    .map((path) => ({ path, from: previousValues[path] ?? '', to: nextValues[path] ?? '' }));
+};
 
 const readFileAsDataURL = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
@@ -829,6 +866,15 @@ export default function App() {
     }
   };
 
+  const recordAuditChanges = async (poNumber, changes) => {
+    if (!changes.length) return;
+    await Promise.all(changes.map((change) => recordAuditLog(
+      'EDIT_FIELD',
+      poNumber,
+      `${change.path}: ${String(change.from)} → ${String(change.to)}`
+    )));
+  };
+
   const downloadJsonFile = (filename, data) => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -953,6 +999,7 @@ export default function App() {
     quantity: 0,
     status: 'pending_operation',
     startStep: 0,
+    sleeveTypes: { ...DEFAULT_SLEEVE_TYPES },
     sizes: {
       male: { 'XS': 0, 'S': 0, 'M': 0, 'L': 0, 'XL': 0, 'XXL': 0, 'XXXL': 0 },
       female: { 'XS': 0, 'S': 0, 'M': 0, 'L': 0, 'XL': 0, 'XXL': 0, 'XXXL': 0 },
@@ -2475,6 +2522,7 @@ export default function App() {
       let imagesToSave = uploadedImages;
       let orderData = buildOrderData(imagesToSave);
       let jsonSize = getByteSize(JSON.stringify(orderData));
+      const previousOrder = savedOrders.find((order) => order.orderInfo?.poNumber === finalOrderInfo.poNumber);
 
       if (jsonSize > FIRESTORE_DOC_SAFE_LIMIT_BYTES && imagesToSave.some(Boolean)) {
         const recompressedImages = await Promise.all(
@@ -2492,6 +2540,30 @@ export default function App() {
           setUploadedImages(recompressedImages);
         }
       }
+
+      const auditChanges = previousOrder ? getAuditChanges(previousOrder, orderData) : [];
+      const auditEntries = previousOrder
+        ? auditChanges.map((change) => ({
+          action: 'EDIT_FIELD',
+          path: change.path,
+          from: String(change.from),
+          to: String(change.to),
+          role: currentRole.id,
+          timestamp: new Date().toISOString(),
+        }))
+        : [{
+          action: 'CREATE_ORDER',
+          path: '',
+          from: '',
+          to: `${finalOrderInfo.customer || '-'} (${finalOrderInfo.quantity || 0} pcs)`,
+          role: currentRole.id,
+          timestamp: new Date().toISOString(),
+        }];
+      orderData = sanitizeForFirestore({
+        ...orderData,
+        auditTrail: [...(previousOrder?.auditTrail || []), ...auditEntries],
+      });
+      jsonSize = getByteSize(JSON.stringify(orderData));
 
       if (jsonSize > FIRESTORE_DOC_SAFE_LIMIT_BYTES) {
         showNotification("Cannot Save: data/images too large (>950KB).", 'error');
@@ -2513,11 +2585,11 @@ export default function App() {
         imagesToSave?.[0] || null
       );
       showNotification("Saved successfully");
-      void recordAuditLog(
-        savedOrders.some((order) => order.orderInfo?.poNumber === finalOrderInfo.poNumber) ? 'UPDATE_ORDER' : 'CREATE_ORDER',
-        finalOrderInfo.poNumber,
-        `${finalOrderInfo.customer || '-'} (${finalOrderInfo.quantity || 0} pcs)`
-      );
+      if (previousOrder) {
+        void recordAuditChanges(finalOrderInfo.poNumber, auditChanges);
+      } else {
+        void recordAuditLog('CREATE_ORDER', finalOrderInfo.poNumber, `${finalOrderInfo.customer || '-'} (${finalOrderInfo.quantity || 0} pcs)`);
+      }
       setViewMode('list');
     } catch (error) {
       console.error("Save failed:", error);
@@ -2580,6 +2652,7 @@ export default function App() {
         kids_female: { '2': 0, '4': 0, '6': 0, '8': 0, '10': 0, '12': 0 }
       };
     }
+    loadedOrderInfo.sleeveTypes = { ...DEFAULT_SLEEVE_TYPES, ...(loadedOrderInfo.sleeveTypes || {}) };
     if (!loadedOrderInfo.customItems) loadedOrderInfo.customItems = [{ name: '', quantity: 0 }];
     setOrderInfo(loadedOrderInfo);
     const mergedSpecs = { ...DEFAULT_SPECS, ...(order.specs || {}) };
@@ -2622,6 +2695,7 @@ export default function App() {
       customer: '', phone: '', date: new Date().toISOString().split('T')[0],
       deadline: '', poNumber: getNextPONumber(savedOrders), quantity: 0,
       status: 'pending_operation', startStep: 0,
+      sleeveTypes: { ...DEFAULT_SLEEVE_TYPES },
       sizes: {
         male: { 'XS': 0, 'S': 0, 'M': 0, 'L': 0, 'XL': 0, 'XXL': 0, 'XXXL': 0 },
         female: { 'XS': 0, 'S': 0, 'M': 0, 'L': 0, 'XL': 0, 'XXL': 0, 'XXXL': 0 },
@@ -2677,6 +2751,23 @@ export default function App() {
   const removeImage = (index) => {
     const newImages = [...uploadedImages]; newImages[index] = null; setUploadedImages(newImages);
   }
+
+  const displayedAuditLogs = [...auditLogs, ...savedOrders.flatMap((order) => (order.auditTrail || []).map((entry, index) => ({
+    id: `${order.id}-audit-${index}`,
+    action: entry.action,
+    poNumber: order.orderInfo?.poNumber || '',
+    role: entry.role,
+    timestamp: entry.timestamp,
+    details: entry.path ? `${entry.path}: ${entry.from} → ${entry.to}` : entry.to,
+  })))]
+    .reduce((logs, log) => {
+      const key = `${log.action}|${log.poNumber}|${log.timestamp}|${log.details}`;
+      if (!logs.some((item) => item.key === key)) logs.push({ key, log });
+      return logs;
+    }, [])
+    .sort((a, b) => new Date(b.log.timestamp || 0) - new Date(a.log.timestamp || 0))
+    .slice(0, 200)
+    .map(({ log }) => log);
 
   // --- RENDER LOGIN SCREEN ---
   if (!isLoggedIn) {
@@ -3734,7 +3825,7 @@ export default function App() {
                     <h3 className="font-bold text-slate-900">Audit Log</h3>
                     <p className="mt-1 text-xs text-slate-500">បង្ហាញប្រវត្តិចុងក្រោយរហូតដល់ 200 សកម្មភាព</p>
                   </div>
-                  {auditLogs.length === 0 ? (
+                  {displayedAuditLogs.length === 0 ? (
                     <p className="p-8 text-center text-sm italic text-slate-400">មិនទាន់មានប្រវត្តិ</p>
                   ) : (
                     <div className="overflow-x-auto">
@@ -3743,7 +3834,7 @@ export default function App() {
                           <tr><th className="px-5 py-3">Time</th><th className="px-5 py-3">Action</th><th className="px-5 py-3">PO</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Details</th></tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {auditLogs.map((log) => (
+                          {displayedAuditLogs.map((log) => (
                             <tr key={log.id} className="hover:bg-slate-50">
                               <td className="whitespace-nowrap px-5 py-3 text-xs text-slate-500">{log.timestamp ? new Date(log.timestamp).toLocaleString() : '-'}</td>
                               <td className="px-5 py-3 font-bold text-blue-700">{log.action || '-'}</td>
@@ -4065,6 +4156,7 @@ export default function App() {
                     <div>
                       <h1 className="text-[34px] leading-tight font-extrabold text-gray-800 mb-4 tracking-tight">PRODUCTION TICKET</h1>
                       <div className="grid grid-cols-2 gap-x-12 gap-y-2 text-[15px]">
+                        <div className="col-span-2"><span className="text-gray-500 font-semibold">ឈ្មោះភ្ញៀវ:</span> <span className="ml-2 font-semibold">{orderInfo.customer || '-'}</span></div>
                         <div><span className="text-gray-500 font-semibold">លេខទូរស័ព្ទ:</span> <span className="ml-2 font-semibold">{orderInfo.phone || '-'}</span></div>
                         <div className="col-span-2 mt-2"><span className="text-red-500 font-bold">ថ្ងៃកំណត់:</span> <span className="ml-2 font-bold text-red-600 border border-red-200 bg-red-50 px-2 rounded">{orderInfo.deadline || '-'}</span></div>
                       </div>
@@ -4133,7 +4225,23 @@ export default function App() {
                         <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><LayoutList size={18} /> ចំនួន & ទំហំ</h2>
                         {['male', 'female', 'kids_male', 'kids_female'].map(category => (
                           <div key={category} className="mb-3">
-                            <h4 className="text-xs font-bold text-gray-500 uppercase mb-2">{category.replace('_', ' ')}</h4>
+                            <div className="mb-2 flex items-center justify-between gap-2">
+                              <h4 className="text-xs font-bold text-gray-500 uppercase">{category.replace('_', ' ')}</h4>
+                              {isGeneratingPDF ? (
+                                <span className="text-[10px] font-bold text-black">
+                                  {SLEEVE_OPTIONS.find((option) => option.value === (orderInfo.sleeveTypes?.[category] || 'short'))?.label}
+                                </span>
+                              ) : (
+                                <select
+                                  disabled={!isAdmin}
+                                  value={orderInfo.sleeveTypes?.[category] || 'short'}
+                                  onChange={(e) => setOrderInfo((prev) => ({ ...prev, sleeveTypes: { ...DEFAULT_SLEEVE_TYPES, ...(prev.sleeveTypes || {}), [category]: e.target.value } }))}
+                                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-black outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
+                                >
+                                  {SLEEVE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                                </select>
+                              )}
+                            </div>
                             <div className={`grid grid-cols-3 gap-2 ${category.includes('kids') ? 'sm:grid-cols-6' : 'sm:grid-cols-7'}`}>
                               {getOrderedSizeKeys(orderInfo.sizes[category], category).map(size => (
                                 <div key={size} className="flex flex-col">
@@ -4256,7 +4364,7 @@ export default function App() {
                               className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
                               value={specs.logoFrontSize}
                               onChange={(e) => setSpecs({ ...specs, logoFrontSize: e.target.value })}
-                              placeholder="Ex: 10cm"
+                              placeholder={isGeneratingPDF ? '' : 'Ex: 10cm'}
                             />
                           </div>
                           <div>
@@ -4267,7 +4375,7 @@ export default function App() {
                               className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
                               value={specs.logoBackSize}
                               onChange={(e) => setSpecs({ ...specs, logoBackSize: e.target.value })}
-                              placeholder="Ex: A4"
+                              placeholder={isGeneratingPDF ? '' : 'Ex: A4'}
                             />
                           </div>
                           <div className="md:col-span-2">
@@ -4278,7 +4386,7 @@ export default function App() {
                               className={`w-full p-2 border rounded-lg text-sm outline-none ${!isAdmin ? 'bg-gray-100' : ''}`}
                               value={specs.logoColor}
                               onChange={(e) => setSpecs({ ...specs, logoColor: e.target.value })}
-                              placeholder="Ex: White / Red"
+                              placeholder={isGeneratingPDF ? '' : 'Ex: White / Red'}
                             />
                           </div>
                         </div>
