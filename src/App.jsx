@@ -2779,13 +2779,6 @@ export default function App() {
     <div className="min-h-screen bg-transparent font-sans text-gray-800 print:bg-white print:h-auto">
       <div className="pointer-events-none fixed inset-x-0 top-0 z-0 h-72 bg-[radial-gradient(circle_at_top_left,_rgba(37,99,235,0.2),_transparent_32rem),radial-gradient(circle_at_top_right,_rgba(8,145,178,0.18),_transparent_24rem)] print:hidden" />
 
-      {mobileNavOpen && !isGeneratingPDF && (
-        <div
-          className="fixed inset-0 z-30 bg-slate-900/50 transition-all duration-300 md:hidden print:hidden"
-          onClick={() => setMobileNavOpen(false)}
-        />
-      )}
-
       {/* --- NOTIFICATION --- */}
       {notification && (
         <div className={`fixed top-4 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 items-center gap-2 rounded-lg px-4 py-3 text-sm font-bold text-white shadow-lg animate-bounce ${notification.type === 'error'
@@ -3003,6 +2996,13 @@ export default function App() {
       )}
 
       <div className="relative z-10 flex min-h-screen md:h-screen">
+        {mobileNavOpen && !isGeneratingPDF && (
+          <div
+            className="fixed inset-0 z-30 bg-slate-900/50 transition-all duration-300 md:hidden print:hidden"
+            onClick={() => setMobileNavOpen(false)}
+          />
+        )}
+
         {/* --- SIDEBAR --- */}
         <aside className={`${isGeneratingPDF ? 'hidden' : 'print:hidden'} hidden md:flex md:w-64 md:flex-col md:border-r md:border-slate-200 md:bg-white`}>
           <div className="flex items-center gap-3 border-b border-slate-100 p-4 md:p-6">
