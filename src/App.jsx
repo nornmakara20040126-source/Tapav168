@@ -1518,6 +1518,37 @@ export default function App() {
     }
   };
 
+  const handleDownloadJPG = async () => {
+    if (!window.html2pdf) {
+      showNotification("JPG generator is still loading. Please try again.", "warning");
+      return;
+    }
+
+    setIsGeneratingPDF(true);
+    try {
+      if (document.fonts?.ready) await document.fonts.ready;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+      const canvas = await window.html2pdf()
+        .set({ html2canvas: { scale: 3, useCORS: true, backgroundColor: '#ffffff' } })
+        .from(contentRef.current)
+        .toCanvas()
+        .get('canvas');
+      const link = document.createElement('a');
+      link.href = canvas.toDataURL('image/jpeg', 0.98);
+      link.download = `${orderInfo.poNumber}_${orderInfo.customer || 'production-ticket'}-high.jpg`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      showNotification("Downloaded High JPG successfully.", "success");
+    } catch (error) {
+      console.error('JPG generation failed:', error);
+      showNotification("Failed to generate JPG.", "error");
+    } finally {
+      setIsGeneratingPDF(false);
+    }
+  };
+
   const showNotification = (msg, type = 'success') => {
     if (notificationTimeoutRef.current) {
       window.clearTimeout(notificationTimeoutRef.current);
@@ -4141,6 +4172,7 @@ export default function App() {
                   <div className="hidden w-full flex-col gap-2 sm:flex sm:w-auto sm:flex-row">
                     {isOperation && orderInfo.status === 'pending_operation' && (<button onClick={() => openApproveModal({ orderInfo, stepsData })} className="flex w-full items-center justify-center gap-2 rounded-lg bg-purple-600 px-4 py-2 text-white shadow-sm transition hover:bg-purple-700 sm:w-auto"><Send size={18} /> Approve & Send</button>)}
                     {isAdmin && <button onClick={handleSave} disabled={saving} className="flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2 text-white shadow-sm transition hover:bg-green-700 sm:w-auto"><Save size={18} /> Save</button>}
+                    <button onClick={handleDownloadJPG} className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-white shadow-sm transition hover:bg-emerald-700 sm:w-auto"><ImageIcon size={18} /> High JPG</button>
                     <button onClick={handleDownloadPDF} className="flex w-full items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-white shadow-sm transition hover:bg-blue-700 sm:w-auto"><FileDown size={18} /> PDF</button>
                   </div>
                 </div>
@@ -4464,6 +4496,10 @@ export default function App() {
                       {saving ? 'Saving...' : 'Save'}
                     </button>
                   )}
+                  <button onClick={handleDownloadJPG} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-emerald-500/25">
+                    <ImageIcon size={18} />
+                    JPG
+                  </button>
                   <button onClick={handleDownloadPDF} className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-md shadow-blue-500/25">
                     <FileDown size={18} />
                     PDF
