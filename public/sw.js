@@ -1,10 +1,11 @@
 const CACHE_PREFIX = 'tapav-pwa'
-const CACHE_VERSION = 'v5'
+const CACHE_VERSION = 'v6'
 const CACHE_NAME = `${CACHE_PREFIX}-${CACHE_VERSION}`
 const BASE_PATH = new URL(self.location.href).pathname.replace(/[^/]+$/, '')
 const PRECACHE_URLS = [
   BASE_PATH,
   `${BASE_PATH}manifest.webmanifest`,
+  `${BASE_PATH}tapav-logo.jpg`,
   `${BASE_PATH}tapav-icon-192-v3.png`,
   `${BASE_PATH}tapav-icon-512-v3.png`,
   `${BASE_PATH}tapav-icon-512-maskable-v3.png`,
