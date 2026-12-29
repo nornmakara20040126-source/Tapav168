@@ -447,6 +447,7 @@ const base64ToBlob = (base64Data, contentType = '') => {
 };
 
 const telegramConfigDocRef = doc(sharedOrdersCollectionRef, '_config_telegram');
+const roleLoginConfigDocRef = doc(sharedOrdersCollectionRef, '_config_role_logins');
 const auditLogsCollectionRef = collection(db, 'artifacts', safeAppId, 'public', 'data', 'audit_logs');
 
 const PO_NUMBER_PATTERN = /^PO(\d{5})$/i;
@@ -1156,6 +1157,29 @@ export default function App() {
   }, [user, orderInfo.poNumber, viewMode]);
 
   useEffect(() => {
+    if (!user) return undefined;
+
+    const unsubscribe = onSnapshot(roleLoginConfigDocRef, (snapshot) => {
+      if (!snapshot.exists()) return;
+      const data = snapshot.data() || {};
+      if (data.passwords && typeof data.passwords === 'object') {
+        const nextPasswords = { ...DEFAULT_ROLE_PASSWORDS, ...data.passwords };
+        setRolePasswords(nextPasswords);
+        persistRolePasswords(nextPasswords);
+      }
+      if (data.enabled && typeof data.enabled === 'object') {
+        const nextEnabled = { ...DEFAULT_ROLE_ENABLED, ...data.enabled, admin: true };
+        setRoleEnabled(nextEnabled);
+        persistRoleEnabled(nextEnabled);
+      }
+    }, (error) => {
+      console.warn('Role login settings sync failed:', error);
+    });
+
+    return () => unsubscribe();
+  }, [user]);
+
+  useEffect(() => {
     if (!user || !isAdmin) {
       setAuditLogs([]);
       return undefined;
@@ -1476,6 +1500,13 @@ export default function App() {
     const nextPasswords = { ...rolePasswords, [roleId]: password };
     setRolePasswords(nextPasswords);
     persistRolePasswords(nextPasswords);
+    void setDoc(roleLoginConfigDocRef, {
+      passwords: nextPasswords,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentRole.id,
+    }, { merge: true }).catch((error) => {
+      console.warn('Role password sync failed:', error);
+    });
   };
 
   const updateRoleEnabled = (roleId, enabled) => {
@@ -1483,6 +1514,13 @@ export default function App() {
     const nextEnabled = { ...roleEnabled, [roleId]: enabled, admin: true };
     setRoleEnabled(nextEnabled);
     persistRoleEnabled(nextEnabled);
+    void setDoc(roleLoginConfigDocRef, {
+      enabled: nextEnabled,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentRole.id,
+    }, { merge: true }).catch((error) => {
+      console.warn('Role availability sync failed:', error);
+    });
   };
 
   const resetRoleLogins = () => {
@@ -1491,6 +1529,14 @@ export default function App() {
     setRoleEnabled(DEFAULT_ROLE_ENABLED);
     persistRolePasswords(DEFAULT_ROLE_PASSWORDS);
     persistRoleEnabled(DEFAULT_ROLE_ENABLED);
+    void setDoc(roleLoginConfigDocRef, {
+      passwords: DEFAULT_ROLE_PASSWORDS,
+      enabled: DEFAULT_ROLE_ENABLED,
+      updatedAt: new Date().toISOString(),
+      updatedBy: currentRole.id,
+    }, { merge: true }).catch((error) => {
+      console.warn('Role login reset sync failed:', error);
+    });
     showNotification('Role login settings reset.', 'success');
   };
 
