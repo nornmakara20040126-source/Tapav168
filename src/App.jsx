@@ -584,6 +584,13 @@ const CustomerTrackingPortal = ({ savedOrders, onBack }) => {
                         const stepData = result.stepsData?.[index];
                         const isCompleted = stepData?.status === 'completed';
                         const isInProgress = stepData?.status === 'in_progress';
+                        const forwardedFromIndex = Number.isInteger(stepData?.fromStepIndex)
+                          ? stepData.fromStepIndex
+                          : Object.keys(result.stepsData || {}).map((key) => parseInt(key, 10)).find((sourceIndex) => result.stepsData?.[sourceIndex]?.nextStepIndex === index);
+                        const forwardedFromStep = Number.isInteger(forwardedFromIndex) ? STEPS[forwardedFromIndex] : null;
+                        const forwardedToIndex = Number.isInteger(stepData?.nextStepIndex) ? stepData.nextStepIndex : null;
+                        const forwardedToStep = forwardedToIndex !== null ? STEPS[forwardedToIndex] : null;
+                        const forwardedToData = forwardedToIndex !== null ? result.stepsData?.[forwardedToIndex] : null;
                         
                         let stepState = 'pending';
                         if (isCompleted) stepState = 'completed';
@@ -592,8 +599,6 @@ const CustomerTrackingPortal = ({ savedOrders, onBack }) => {
                            const isReady = index === (result.orderInfo.startStep || 0) || (index > 0 && result.stepsData?.[index-1]?.status === 'completed');
                            if (isReady && result.orderInfo.status === 'production') stepState = 'ready';
                         }
-                        
-                        if (stepState === 'pending') return null;
                         
                         return (
                           <div key={index} className="relative pl-6">
@@ -617,11 +622,20 @@ const CustomerTrackingPortal = ({ savedOrders, onBack }) => {
                                   <CheckCircle size={14} /> បញ្ចប់នៅ {formatDate(stepData.completedAt)}
                                 </p>
                               )}
-                              {(stepState === 'active' || stepState === 'ready') && (
-                                <p className="text-xs text-blue-600 mt-1.5 flex items-center gap-1.5 font-medium">
-                                  <Clock size={14} /> កំពុងដំណើរការ (In Progress)
+                              {stepState === 'completed' && forwardedToStep && (
+                                <p className="text-xs text-amber-700 mt-1.5 font-bold">
+                                  បញ្ជូនទៅ: {forwardedToStep.label} · {forwardedToData?.receivedAt ? 'បានទទួល' : 'មិនទាន់ទទួល'}
                                 </p>
                               )}
+                              {(stepState === 'active' || stepState === 'ready') && (
+                                <>
+                                  <p className="text-xs text-blue-600 mt-1.5 flex items-center gap-1.5 font-medium">
+                                    <Clock size={14} /> កំពុងដំណើរការ (In Progress)
+                                  </p>
+                                  {forwardedFromStep && <p className="text-xs text-amber-700 mt-1 font-bold">បញ្ជូនពី: {forwardedFromStep.label} · មិនទាន់ទទួល</p>}
+                                </>
+                              )}
+                              {stepState === 'pending' && <p className="text-xs text-slate-500 mt-1.5 font-medium">រង់ចាំដំណើរការ</p>}
                             </div>
                           </div>
                         )
@@ -2254,8 +2268,20 @@ export default function App() {
       };
     }
 
+    const lastStep = sData[lastStepIndex];
+    const nextStepIndex = Number.isInteger(lastStep?.nextStepIndex) ? lastStep.nextStepIndex : null;
+    const nextStep = nextStepIndex !== null ? STEPS[nextStepIndex] : null;
+    const nextStepData = nextStepIndex !== null ? sData[nextStepIndex] : null;
+    const sourceStepIndex = Number.isInteger(lastStep?.fromStepIndex)
+      ? lastStep.fromStepIndex
+      : Object.keys(sData).map((key) => parseInt(key, 10)).find((sourceIndex) => sData[sourceIndex]?.nextStepIndex === lastStepIndex);
+    const sourceStep = Number.isInteger(sourceStepIndex) ? STEPS[sourceStepIndex] : null;
+    const completedLabel = lastStep?.status === 'completed'
+      ? `បានបញ្ចប់: ${STEPS[lastStepIndex]?.label || 'ផ្នែក'}${nextStep ? ` · បញ្ជូនទៅ: ${nextStep.label} · ${nextStepData?.receivedAt ? 'បានទទួល' : 'មិនទាន់ទទួល'}` : ''}`
+      : `${STEPS[lastStepIndex]?.label || 'កំពុងដំណើរការ'}${sourceStep ? ` · បញ្ជូនពី: ${sourceStep.label} · ${lastStep?.receivedAt ? 'បានទទួល' : 'មិនទាន់ទទួល'}` : ''}`;
+
     return {
-      label: STEPS[lastStepIndex]?.label || 'កំពុងដំណើរការ',
+      label: completedLabel,
       className: sData[lastStepIndex]?.status === 'completed'
         ? 'bg-green-50 text-green-700'
         : 'bg-yellow-50 text-yellow-700',
@@ -2496,10 +2522,15 @@ export default function App() {
     };
 
     if (effectiveNextStepIndex >= 0) {
+      const sourceStep = sData[stepIndex] || {};
       updatedStepsData[effectiveNextStepIndex] = {
         ...(updatedStepsData[effectiveNextStepIndex] || {}),
         status: updatedStepsData[effectiveNextStepIndex]?.status || 'pending',
         fromStepIndex: stepIndex,
+        forwardedAt: completedAt,
+        forwardedBy: currentRole.label.split(' (')[0],
+        quantity: sourceStep.quantity ?? order.orderInfo?.quantity ?? 0,
+        receivedSizes: sourceStep.receivedSizes || order.orderInfo?.sizes || {},
       };
     }
 
@@ -3596,7 +3627,22 @@ export default function App() {
                               let lastStepIndex = -1;
                               Object.keys(sData).forEach(k => { if (parseInt(k) > lastStepIndex) lastStepIndex = parseInt(k); });
                               if (lastStepIndex > -1) {
-                                displayStatus = <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${sData[lastStepIndex].status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>{STEPS[lastStepIndex]?.label}</span>;
+                                const lastStep = sData[lastStepIndex];
+                                const nextStepIndex = Number.isInteger(lastStep?.nextStepIndex) ? lastStep.nextStepIndex : null;
+                                const nextStep = nextStepIndex !== null ? STEPS[nextStepIndex] : null;
+                                const nextStepData = nextStepIndex !== null ? sData[nextStepIndex] : null;
+                                displayStatus = (
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${lastStep.status === 'completed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}`}>
+                                      {lastStep.status === 'completed' ? 'បានបញ្ចប់: ' : ''}{STEPS[lastStepIndex]?.label}
+                                    </span>
+                                    {lastStep.status === 'completed' && nextStep && (
+                                      <span className={`text-[10px] font-bold ${nextStepData?.receivedAt ? 'text-green-700' : 'text-amber-700'}`}>
+                                        បញ្ជូនទៅ: {nextStep.label} · {nextStepData?.receivedAt ? 'បានទទួល' : 'មិនទាន់ទទួល'} {(nextStepData?.quantity ?? lastStep.quantity) ? `· ${nextStepData?.quantity ?? lastStep.quantity} pcs` : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
                               } else { displayStatus = <span className="text-blue-600 bg-blue-50 px-2 py-1 rounded text-xs">កំពុងផលិត</span>; }
                             }
                           }
@@ -4461,6 +4507,16 @@ export default function App() {
                                           <div className="flex items-center gap-3 w-full justify-between"><span className="text-xs font-bold text-blue-700">កំពុងធ្វើ... ({stepInfo.quantity} pcs)</span>{canClick && <button onClick={() => openConfirmComplete({ orderInfo, stepsData }, index)} className="text-xs bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 flex items-center gap-1 shadow-sm transition"><CheckCircle size={10} /> បញ្ចប់</button>}</div>
                                         )}
                                         {status === 'completed' && <span className="text-xs font-bold text-green-700 flex items-center gap-1"><CheckCircle size={12} /> រួចរាល់ ({stepInfo.quantity} pcs)</span>}
+                                        {status === 'completed' && Number.isInteger(stepInfo.nextStepIndex) && (
+                                          <span className={`text-[10px] font-bold ${stepsData[stepInfo.nextStepIndex]?.receivedAt ? 'text-green-700' : 'text-amber-700'}`}>
+                                            បញ្ជូនទៅ: {STEPS[stepInfo.nextStepIndex]?.label} · {stepsData[stepInfo.nextStepIndex]?.receivedAt ? 'បានទទួល' : 'មិនទាន់ទទួល'}
+                                          </span>
+                                        )}
+                                        {status === 'pending' && Number.isInteger(stepInfo.fromStepIndex) && (
+                                          <span className="text-[10px] font-bold text-amber-700">
+                                            បានបញ្ជូនពី: {STEPS[stepInfo.fromStepIndex]?.label} · {stepInfo.quantity || stepsData[stepInfo.fromStepIndex]?.quantity || 0} pcs · មិនទាន់ទទួល
+                                          </span>
+                                        )}
                                       </div>
                                       {(stepInfo.receivedAt || stepInfo.completedAt || stepInfo.handoffNote) && (<div className="text-[10px] text-gray-500 mt-1 pl-1 border-l-2 border-gray-200">{stepInfo.receivedAt && <div>• ទទួល: {formatDate(stepInfo.receivedAt)} {stepInfo.receivedBy ? `ដោយ ${stepInfo.receivedBy}` : ''}</div>}{stepInfo.completedAt && <div>• បញ្ចប់: {formatDate(stepInfo.completedAt)}</div>}{stepInfo.handoffNote && <div>• Note: {stepInfo.handoffNote}</div>}</div>)}
                                     </div>
