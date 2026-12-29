@@ -85,6 +85,7 @@ const renderMixedText = (value) => String(value || '').split(/([A-Za-z0-9]+)/g).
 // តួនាទីអ្នកប្រើប្រាស់ (User Roles)
 const ROLES = {
   ADMIN: { id: 'admin', label: 'Admin (អ្នកគ្រប់គ្រង)', permissions: 'all' },
+  FOLLOW_UP: { id: 'follow_up', label: 'Follow Up', permissions: [] },
   OPERATION: { id: 'operation', label: 'Operation (ប្រតិបត្តិការ)', permissions: ['approve'] },
   STOCK: { id: 'stock', label: '1. ស្តុក (Stock)', permissions: [0] },
   NECK_ARMS: { id: 'neck_arms', label: '2. កនិងចុងដៃ (Neck & Arms)', permissions: [1] },
@@ -107,6 +108,7 @@ const ROLE_ENABLED_STORAGE_KEY = 'tshirt_role_enabled';
 const ROLE_SESSION_STORAGE_KEY = 'tshirt_role_session';
 const DEFAULT_ROLE_PASSWORDS = {
   admin: '123',
+  follow_up: '123',
   operation: '123',
   stock: '123',
   neck_arms: '123',
@@ -1032,6 +1034,7 @@ export default function App() {
 
   const isAdmin = currentRole.id === 'admin';
   const isOperation = currentRole.id === 'operation';
+  const isFollowUp = currentRole.id === 'follow_up';
 
   // --- Inject scripts for PDF and QR Code ---
   useEffect(() => {
@@ -1809,7 +1812,7 @@ export default function App() {
     const sData = order.stepsData || {};
     const startStep = order.orderInfo.startStep || 0;
 
-    if (isAdmin || isOperation) {
+    if (isAdmin || isOperation || isFollowUp) {
       if (listFilter === 'my_tasks' && isOperation) return status === 'pending_operation';
       if (listFilter === 'history' && isOperation) return status === 'production';
       return true;
