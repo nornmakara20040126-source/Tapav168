@@ -1838,9 +1838,17 @@ export default function App() {
   const isStepReady = (stepIndex, sData, startStep = 0) => {
     if (stepIndex < startStep) return false;
     if (stepIndex === startStep) return true;
-    const prevStepStatus = sData[stepIndex - 1]?.status;
-    if (prevStepStatus === 'completed') return true;
-    return Object.values(sData).some((step) => step?.status === 'completed' && step?.nextStepIndex === stepIndex);
+    return Object.values(sData).some((step) => (
+      step?.status === 'completed' &&
+      Number.isInteger(step?.nextStepIndex) &&
+      step.nextStepIndex === stepIndex
+    ));
+  };
+
+  const getPendingReceiveUndo = (order) => {
+    const sData = order?.stepsData || {};
+    const entry = Object.entries(sData).find(([, step]) => step?.receiveUndoRequest?.status === 'pending');
+    return entry ? { stepIndex: Number(entry[0]), request: entry[1].receiveUndoRequest } : null;
   };
 
   const filteredOrders = savedOrders.filter(order => {
@@ -2354,6 +2362,17 @@ export default function App() {
       },
     });
 
+    const pendingReceiveUndo = getPendingReceiveUndo(order);
+    if (isOperation && pendingReceiveUndo) {
+      displayStatus = (
+        <span className="text-red-700 font-bold bg-red-50 px-2 py-1 rounded text-xs">
+          ស្នើដក Receive: {STEPS[pendingReceiveUndo.stepIndex]?.label}
+        </span>
+      );
+      action = createAction('អនុញ្ញាតដក Receive', RefreshCw, 'purple', () => approveReceiveUndo(order, pendingReceiveUndo.stepIndex));
+      return { displayStatus, action };
+    }
+
     if (orderStatus === 'pending_operation') {
       if (isOperation) {
         displayStatus = (
@@ -2392,12 +2411,21 @@ export default function App() {
           );
           action = createAction('Receive', Play, 'blue', () => openReceiveModal(order, activeStepIndex));
         } else if (currentStatus === 'in_progress') {
+          if (sData[activeStepIndex]?.receiveUndoRequest?.status === 'pending') {
+            displayStatus = (
+              <span className="text-red-700 font-bold bg-red-50 px-2 py-1 rounded text-xs">
+                រង់ចាំ Operation អនុញ្ញាតដក Receive
+              </span>
+            );
+            return { displayStatus, action: null };
+          }
           displayStatus = (
             <span className="text-orange-600 font-bold bg-orange-50 px-2 py-1 rounded text-xs flex items-center gap-1">
               <RefreshCw size={12} className="animate-spin" /> កំពុងធ្វើ...
             </span>
           );
           action = createAction('Finish', CheckCircle, 'green', () => openConfirmComplete(order, activeStepIndex));
+          action.secondaryAction = createAction('ស្នើដក Receive', RefreshCw, 'purple', () => requestReceiveUndo(order, activeStepIndex));
         }
       }
     }
@@ -2524,6 +2552,75 @@ export default function App() {
       );
       showNotification(`បានទទួលការងារ (${quantity} pcs)`, 'success');
     } catch (error) { showNotification("បរាជ័យក្នុងការ Update (Error Saving)", 'error'); }
+  };
+
+  const requestReceiveUndo = async (order, stepIndex) => {
+    if (!user || !order || !hasPermission(stepIndex)) return;
+    const stepData = order.stepsData?.[stepIndex];
+    if (stepData?.status !== 'in_progress' || stepData?.receiveUndoRequest?.status === 'pending') return;
+
+    const updatedStepsData = {
+      ...(order.stepsData || {}),
+      [stepIndex]: {
+        ...stepData,
+        receiveUndoRequest: {
+          status: 'pending',
+          requestedAt: new Date().toISOString(),
+          requestedBy: currentRole.label.split(' (')[0],
+          requestedByRole: currentRole.id,
+        },
+      },
+    };
+
+    try {
+      await setDoc(getSharedOrderDocRef(order.orderInfo.poNumber), {
+        ...order,
+        stepsData: updatedStepsData,
+      }, { merge: true });
+      if (viewMode === 'form' && orderInfo.poNumber === order.orderInfo.poNumber) setStepsData(updatedStepsData);
+      showNotification('បានស្នើសុំដក Receive រួចរាល់។ រង់ចាំ Operation អនុញ្ញាត។', 'success');
+    } catch (error) {
+      console.error('Receive undo request failed:', error);
+      showNotification('បរាជ័យក្នុងការស្នើដក Receive', 'error');
+    }
+  };
+
+  const approveReceiveUndo = async (order, stepIndex) => {
+    if (!user || !order || !isOperation) return;
+    const stepData = order.stepsData?.[stepIndex];
+    if (stepData?.receiveUndoRequest?.status !== 'pending') return;
+
+    const updatedStepsData = {
+      ...(order.stepsData || {}),
+      [stepIndex]: {
+        ...stepData,
+        status: 'pending',
+        receivedAt: null,
+        receivedBy: null,
+        receiveUndoRequest: {
+          ...stepData.receiveUndoRequest,
+          status: 'approved',
+          approvedAt: new Date().toISOString(),
+          approvedBy: currentRole.label.split(' (')[0],
+        },
+      },
+    };
+
+    try {
+      await setDoc(getSharedOrderDocRef(order.orderInfo.poNumber), {
+        ...order,
+        orderInfo: {
+          ...order.orderInfo,
+          status: stepIndex === STEPS.length - 1 ? 'production' : order.orderInfo?.status,
+        },
+        stepsData: updatedStepsData,
+      }, { merge: true });
+      if (viewMode === 'form' && orderInfo.poNumber === order.orderInfo.poNumber) setStepsData(updatedStepsData);
+      showNotification('បានអនុញ្ញាតដក Receive។ ផ្នែកអាច Receive ម្តងទៀត។', 'success');
+    } catch (error) {
+      console.error('Receive undo approval failed:', error);
+      showNotification('បរាជ័យក្នុងការអនុញ្ញាតដក Receive', 'error');
+    }
   };
 
   const openConfirmComplete = (order, stepIndex) => {
@@ -3613,10 +3710,18 @@ export default function App() {
                                 លុប Order
                               </button>
                             ) : action ? (
-                              <button type="button" onClick={action.onPress} className={getActionButtonClassName(action.tone, 'mobile')}>
-                                <action.IconComponent size={16} />
-                                {action.label}
-                              </button>
+                              <div className="flex flex-col gap-2">
+                                <button type="button" onClick={action.onPress} className={getActionButtonClassName(action.tone, 'mobile')}>
+                                  <action.IconComponent size={16} />
+                                  {action.label}
+                                </button>
+                                {action.secondaryAction && (
+                                  <button type="button" onClick={action.secondaryAction.onPress} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-2xl border border-purple-200 bg-purple-50 px-4 py-2 text-xs font-bold text-purple-700 shadow-sm transition hover:bg-purple-100">
+                                    <action.secondaryAction.IconComponent size={14} />
+                                    {action.secondaryAction.label}
+                                  </button>
+                                )}
+                              </div>
                             ) : null}
                           </div>
                         </div>
@@ -3654,6 +3759,12 @@ export default function App() {
                               actionButton = <button onClick={(e) => { e.stopPropagation(); openApproveModal(order) }} className="bg-purple-600 text-white px-3 py-1.5 rounded-md hover:bg-purple-700 text-xs font-bold shadow-sm flex items-center gap-1"><Send size={12} /> ផ្ញើទៅផលិត</button>;
                             } else { displayStatus = <span className="text-gray-400 font-bold bg-gray-50 px-2 py-1 rounded text-xs flex items-center gap-1"><Lock size={12} /> រង់ចាំ Operation</span>; }
                           } else {
+                            const pendingReceiveUndo = getPendingReceiveUndo(order);
+                            if (isOperation && pendingReceiveUndo) {
+                              displayStatus = <span className="text-red-700 font-bold bg-red-50 px-2 py-1 rounded text-xs">ស្នើដក Receive: {STEPS[pendingReceiveUndo.stepIndex]?.label}</span>;
+                              actionButton = <button onClick={(e) => { e.stopPropagation(); approveReceiveUndo(order, pendingReceiveUndo.stepIndex); }} className="bg-purple-600 text-white px-3 py-1.5 rounded-md hover:bg-purple-700 text-xs font-bold shadow-sm flex items-center gap-1"><RefreshCw size={12} /> អនុញ្ញាតដក Receive</button>;
+                            }
+                            if (!displayStatus) {
                             if (listFilter === 'my_tasks' && !isAdmin && !isOperation) {
                               const activeStepIndex = STEPS.findIndex((step, idx) => {
                                 const isMyRole = currentRole.permissions.includes(idx);
@@ -3667,8 +3778,17 @@ export default function App() {
                                   displayStatus = <span className="text-blue-600 font-bold bg-blue-50 px-2 py-1 rounded text-xs flex items-center gap-1"><Play size={12} /> រង់ចាំអ្នកទទួល</span>;
                                   actionButton = <button onClick={(e) => { e.stopPropagation(); openReceiveModal(order, activeStepIndex) }} className="bg-blue-600 text-white px-3 py-1.5 rounded-md hover:bg-blue-700 text-xs font-bold shadow-sm">ទទួល (Receive)</button>;
                                 } else if (currentStatus === 'in_progress') {
-                                  displayStatus = <span className="text-orange-600 font-bold bg-orange-50 px-2 py-1 rounded text-xs flex items-center gap-1"><RefreshCw size={12} className="animate-spin" /> កំពុងធ្វើ...</span>;
-                                  actionButton = <button onClick={(e) => { e.stopPropagation(); openConfirmComplete(order, activeStepIndex) }} className="bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 text-xs font-bold shadow-sm">បញ្ចប់ (Finish)</button>;
+                                  if (sData[activeStepIndex]?.receiveUndoRequest?.status === 'pending') {
+                                    displayStatus = <span className="text-red-700 font-bold bg-red-50 px-2 py-1 rounded text-xs">រង់ចាំ Operation អនុញ្ញាតដក Receive</span>;
+                                  } else {
+                                    displayStatus = <span className="text-orange-600 font-bold bg-orange-50 px-2 py-1 rounded text-xs flex items-center gap-1"><RefreshCw size={12} className="animate-spin" /> កំពុងធ្វើ...</span>;
+                                    actionButton = (
+                                      <div className="flex flex-col items-end gap-1">
+                                        <button onClick={(e) => { e.stopPropagation(); openConfirmComplete(order, activeStepIndex) }} className="bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 text-xs font-bold shadow-sm">បញ្ចប់ (Finish)</button>
+                                        <button onClick={(e) => { e.stopPropagation(); requestReceiveUndo(order, activeStepIndex); }} className="text-purple-700 hover:text-purple-900 text-[10px] font-bold">ស្នើដក Receive</button>
+                                      </div>
+                                    );
+                                  }
                                 }
                               }
                             }
@@ -3694,6 +3814,7 @@ export default function App() {
                                 );
                               } else { displayStatus = <span className="text-blue-600 bg-blue-50 px-2 py-1 rounded text-xs">កំពុងផលិត</span>; }
                             }
+                          }
                           }
                           return (
                             <tr key={order.id} className="hover:bg-blue-50 transition cursor-pointer group" onClick={() => handleLoad(order)}>
@@ -4352,22 +4473,8 @@ export default function App() {
                         <h2 className="font-semibold text-gray-700 mb-4 flex items-center gap-2 pb-2 border-b"><LayoutList size={18} /> ចំនួន & ទំហំ</h2>
                         {['male', 'female', 'kids_male', 'kids_female'].map(category => (
                           <div key={category} className="mb-3">
-                            <div className="mb-2 flex items-center justify-between gap-2">
+                            <div className="mb-2">
                               <h4 className="text-xs font-bold text-gray-500 uppercase">{category.replace('_', ' ')}</h4>
-                              {isGeneratingPDF ? (
-                                <span className="text-[10px] font-bold text-black">
-                                  {SLEEVE_OPTIONS.find((option) => option.value === (orderInfo.sleeveTypes?.[category] || 'short'))?.label}
-                                </span>
-                              ) : (
-                                <select
-                                  disabled={!isAdmin}
-                                  value={orderInfo.sleeveTypes?.[category] || 'short'}
-                                  onChange={(e) => setOrderInfo((prev) => ({ ...prev, sleeveTypes: { ...DEFAULT_SLEEVE_TYPES, ...(prev.sleeveTypes || {}), [category]: e.target.value } }))}
-                                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-black outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-                                >
-                                  {SLEEVE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                                </select>
-                              )}
                             </div>
                             <div className={`grid grid-cols-3 gap-2 ${category.includes('kids') ? 'sm:grid-cols-6' : 'sm:grid-cols-7'}`}>
                               {getOrderedSizeKeys(orderInfo.sizes[category], category).map(size => (
@@ -4553,7 +4660,17 @@ export default function App() {
                                             </span>
                                         )}
                                         {status === 'in_progress' && (
-                                          <div className="flex items-center gap-3 w-full justify-between"><span className="text-xs font-bold text-blue-700">កំពុងធ្វើ... ({stepInfo.quantity} pcs)</span>{canClick && <button onClick={() => openConfirmComplete({ orderInfo, stepsData }, index)} className="text-xs bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 flex items-center gap-1 shadow-sm transition"><CheckCircle size={10} /> បញ្ចប់</button>}</div>
+                                          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+                                            <span className="text-xs font-bold text-blue-700">កំពុងធ្វើ... ({stepInfo.quantity} pcs)</span>
+                                            {canClick && (stepInfo.receiveUndoRequest?.status === 'pending' ? (
+                                              <span className="text-xs font-bold text-red-700">រង់ចាំ Operation អនុញ្ញាតដក Receive</span>
+                                            ) : (
+                                              <div className="flex items-center gap-2">
+                                                <button onClick={() => openConfirmComplete({ orderInfo, stepsData }, index)} className="text-xs bg-green-600 text-white px-3 py-1.5 rounded-md hover:bg-green-700 flex items-center gap-1 shadow-sm transition"><CheckCircle size={10} /> បញ្ចប់</button>
+                                                <button onClick={() => requestReceiveUndo({ orderInfo, stepsData }, index)} className="text-xs border border-purple-200 bg-purple-50 text-purple-700 px-3 py-1.5 rounded-md hover:bg-purple-100 flex items-center gap-1 shadow-sm transition"><RefreshCw size={10} /> ស្នើដក Receive</button>
+                                              </div>
+                                            ))}
+                                          </div>
                                         )}
                                         {status === 'completed' && <span className="text-xs font-bold text-green-700 flex items-center gap-1"><CheckCircle size={12} /> រួចរាល់ ({stepInfo.quantity} pcs)</span>}
                                         {status === 'completed' && Number.isInteger(stepInfo.nextStepIndex) && (
